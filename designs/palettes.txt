@@ -13,7 +13,7 @@
 leather     LeatherScraps   Leather            664D30  332417  CCB88C  73261F
 deer        DeerHide        Deer hide          8C5926  472912  D9C294  331F0F
 troll       TrollHide       Troll hide         1F456B  0D1F38  D1C7A8  99381F
-bjorn       BjornHide       Bjørn hide         261A1C  3D121A  C79442  731F2E
+bjorn       BjornHide       Bear hide          261A1C  3D121A  C79442  731F2E
 wolf        WolfPelt        Wolf pelt          A8A6A1  474747  525257  73261F
 linen       LinenThread     Linen              B8AB8F  524233  85402E  38332E
 redjute     JuteRed         Red jute           70261F  3D120F  C79442  D6BF91

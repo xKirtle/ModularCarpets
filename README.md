@@ -117,7 +117,7 @@ with either side.
 ## Colours
 
 Each colour belongs to a crafting material, in progression order (`designs/palettes.txt`):
-leather, deer hide, troll hide, Bjørn hide, wolf pelt, linen, red jute, carapace, blue jute and
+leather, deer hide, troll hide, bear hide, wolf pelt, linen, red jute, carapace, blue jute and
 asksvin hide. Every piece costs leather scraps; colours other than leather add a little of their
 material (1 for 2×2 pieces, 2 for the reducer and stair runners), which deconstructing refunds.
 Since the hammer only lists pieces whose materials you have discovered, colours appear as you

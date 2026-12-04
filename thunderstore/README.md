@@ -59,7 +59,7 @@ Stair runners only fit the solid stairs (stone, grausten, black marble), not the
 ## Colours and recipes
 
 Each colour comes from a crafting material, in progression order: leather, deer hide, troll hide,
-Bjørn hide, wolf pelt, linen, red jute, carapace, blue jute and asksvin hide. Every piece costs
+bear hide, wolf pelt, linen, red jute, carapace, blue jute and asksvin hide. Every piece costs
 leather scraps, and colours other than leather add a little of their material (1 for 2×2 pieces,
 2 for the reducer and stair runners). The hammer only shows pieces whose materials you have found,
 so colours appear as you progress. Deconstructing refunds everything.
