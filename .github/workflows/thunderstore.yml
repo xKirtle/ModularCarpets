@@ -47,16 +47,18 @@ jobs:
         run: python3 .github/scripts/thunderstore_changelog.py "$TAG" dist/ModularCarpets-*.zip "out/ModularCarpets-${TAG#v}.zip"
 
       - name: Keep the package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ModularCarpets-${{ env.TAG }}
           path: out/*.zip
 
-      - name: Install Thunderstore CLI
-        if: github.event_name == 'release' || inputs.upload
-        uses: actions/setup-dotnet@v4
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 8.0.x
+
+      - name: Install Thunderstore CLI
+        run: dotnet tool install -g tcli --version 0.2.4
 
       - name: Upload to Thunderstore
         if: github.event_name == 'release' || inputs.upload
@@ -64,7 +66,6 @@ jobs:
           TCLI_AUTH_TOKEN: ${{ secrets.TCLI_AUTH_TOKEN }}
         run: |
           if [ -z "$TCLI_AUTH_TOKEN" ]; then echo "::error::Repository secret TCLI_AUTH_TOKEN is not set"; exit 1; fi
-          dotnet tool install -g tcli --version 0.2.4
           # With --file, the team comes from thunderstore.toml and name/version from the zip's manifest
           tcli publish --config-path thunderstore/thunderstore.toml --file "out/ModularCarpets-${TAG#v}.zip" \
             --repository https://thunderstore.io
