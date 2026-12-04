@@ -31,11 +31,21 @@ function Invoke-Step([string]$name, [scriptblock]$body) {
 }
 
 if (-not $SkipBlender) {
-    Invoke-Step 'Blender: generate meshes' {
+    Invoke-Step 'Blender: generate meshes and textures' {
         & $Blender --background --factory-startup --python (Join-Path $root 'carpets\make_carpets.py') 2>&1 |
             Where-Object { $_ -match '\[carpets\]|Error|Traceback' }
     }
     Copy-Item (Join-Path $root 'carpets\export\*.fbx') (Join-Path $unityProject 'Assets\Carpets\Models') -Force
+
+    # Mirror the generated textures: drop ones whose design/kind no longer exists.
+    $srcTex = Join-Path $root 'carpets\export\textures'
+    $dstTex = Join-Path $unityProject 'Assets\Carpets\Textures'
+    New-Item -ItemType Directory -Force $dstTex | Out-Null
+    $fresh = Get-ChildItem $srcTex -Filter *.png | ForEach-Object Name
+    Get-ChildItem $dstTex -Filter *.png | Where-Object { $_.Name -notin $fresh } | ForEach-Object {
+        Remove-Item $_.FullName, "$($_.FullName).meta" -Force -ErrorAction SilentlyContinue
+    }
+    Copy-Item (Join-Path $srcTex '*.png') $dstTex -Force
 }
 
 if (-not $SkipUnity) {

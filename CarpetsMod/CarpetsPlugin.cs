@@ -14,11 +14,12 @@ namespace Carpets
     /// <summary>
     /// Adds modular carpet pieces to the hammer.
     ///
-    /// For every texture "carpet_&lt;design&gt;" in the embedded AssetBundle, and for every carpet
-    /// shape (flat 2x2 tile, stone-stair runner), one piece "Carpet_&lt;Shape&gt;_&lt;design&gt;" is made by
-    /// cloning the vanilla straw rug and swapping in our model, collider and snap points. That
-    /// way health, comfort, burning, sounds and effects behave exactly like a vanilla rug.
-    /// Adding a design only needs a new texture in the Unity project.
+    /// The embedded AssetBundle holds one prefab per mesh (2x2 / 4x2 floor, 2 m / 4 m stair runner)
+    /// and, per design, one composed texture per piece kind: "carpet_&lt;design&gt;__&lt;kind&gt;".
+    /// Each <see cref="Variant"/> pairs a mesh with a kind; every design gets every variant whose
+    /// texture exists. A piece is made by cloning the vanilla straw rug and swapping in our model,
+    /// collider and snap points, so health, comfort, burning, sounds and effects behave exactly
+    /// like a vanilla rug. Pieces go to their own "Carpets" hammer tab.
     /// </summary>
     [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
     [BepInDependency(Jotunn.Main.ModGuid)]
@@ -27,33 +28,41 @@ namespace Carpets
     {
         public const string PluginGuid = "modularcarpets.valheim";
         public const string PluginName = "Modular Carpets";
-        public const string PluginVersion = "0.1.0";
+        public const string PluginVersion = "0.2.0";
 
         private const string BundleResource = "carpets";
         private const string TemplatePrefab = "rug_straw";
         private const string TexturePrefix = "carpet_";
-        private const string NormalSuffix = "_normal";
+        private const string KindSeparator = "__";
+        private const string Category = "Carpets";
 
-        private sealed class Shape
+        private sealed class Variant
         {
-            public string Asset;
-            public string Label;
-            public RequirementConfig[] Cost;
+            public readonly string Asset;    // mesh prefab in the bundle
+            public readonly string Kind;     // texture kind, see KINDS in make_carpets.py
+            public readonly string Label;
+            public readonly int Scraps;      // placeholder recipe: leather scraps
+
+            public Variant(string asset, string kind, string label, int scraps)
+            {
+                Asset = asset;
+                Kind = kind;
+                Label = label;
+                Scraps = scraps;
+            }
         }
 
-        // Placeholder recipes; tune later (or move into BepInEx config entries).
-        private static readonly Shape[] Shapes =
+        // Order = order in the hammer tab. Recipes are placeholders (could become config entries).
+        private static readonly Variant[] Variants =
         {
-            new Shape
-            {
-                Asset = "Carpet_Floor_2x2", Label = "carpet",
-                Cost = new[] { new RequirementConfig("LeatherScraps", 4, 0, true) },
-            },
-            new Shape
-            {
-                Asset = "Carpet_Stair", Label = "stair runner",
-                Cost = new[] { new RequirementConfig("LeatherScraps", 6, 0, true) },
-            },
+            new Variant("Carpet_Floor_2x2", "straight", "carpet", 4),
+            new Variant("Carpet_Floor_2x2", "end", "carpet end", 4),
+            new Variant("Carpet_Floor_2x2", "corner", "carpet corner", 4),
+            new Variant("Carpet_Floor_2x2", "tee", "carpet T-junction", 4),
+            new Variant("Carpet_Floor_2x2", "cross", "carpet crossing", 4),
+            new Variant("Carpet_Stair", "straight", "stair runner", 6),
+            new Variant("Carpet_Floor_4x2", "wide", "wide carpet", 8),
+            new Variant("Carpet_Stair_Wide", "wide", "wide stair runner", 12),
         };
 
         private AssetBundle _bundle;
@@ -82,39 +91,54 @@ namespace Carpets
             Material baseMaterial = template.GetComponentInChildren<MeshRenderer>(true).sharedMaterial;
             Texture2D flatNormal = CreateFlatNormalMap();
 
-            Texture2D[] textures = _bundle.LoadAllAssets<Texture2D>();
-            var byName = textures.ToDictionary(t => t.name);
+            // carpet_<design>__<kind>  ->  textures[design][kind]
+            var textures = _bundle.LoadAllAssets<Texture2D>()
+                .Where(t => t.name.StartsWith(TexturePrefix) && t.name.Contains(KindSeparator))
+                .GroupBy(t => t.name.Substring(TexturePrefix.Length, t.name.IndexOf(KindSeparator) - TexturePrefix.Length))
+                .ToDictionary(g => g.Key, g => g.ToDictionary(t => t.name.Substring(t.name.IndexOf(KindSeparator) + KindSeparator.Length)));
             int count = 0;
 
-            foreach (Texture2D albedo in textures.Where(IsDesignTexture).OrderBy(t => t.name))
+            foreach (string design in textures.Keys.OrderBy(d => d))
             {
-                string design = albedo.name.Substring(TexturePrefix.Length);
-                byName.TryGetValue(albedo.name + NormalSuffix, out Texture2D normal);
-
-                // Keep the vanilla rug shader (Custom/Rug) so lighting, wetness and fading match.
-                var material = new Material(baseMaterial) { name = albedo.name };
-                material.SetTexture("_MainTex", albedo);
-                material.SetTexture("_BumpMap", normal != null ? normal : flatNormal);
-
-                foreach (Shape shape in Shapes)
+                // One material per kind, keeping the vanilla rug shader (Custom/Rug) so lighting,
+                // wetness and fading match vanilla rugs.
+                var materials = new Dictionary<string, Material>();
+                foreach (var pair in textures[design])
                 {
-                    if (AddPiece(template, shape, design, material))
+                    var material = new Material(baseMaterial) { name = $"{TexturePrefix}{design}{KindSeparator}{pair.Key}" };
+                    material.SetTexture("_MainTex", pair.Value);
+                    material.SetTexture("_BumpMap", flatNormal);
+                    materials[pair.Key] = material;
+                }
+
+                foreach (Variant variant in Variants)
+                {
+                    if (!materials.TryGetValue(variant.Kind, out Material material))
+                    {
+                        Logger.LogWarning($"Design '{design}' has no '{variant.Kind}' texture; skipping {variant.Label}");
+                        continue;
+                    }
+                    if (AddPiece(template, variant, design, material))
                         count++;
                 }
             }
-            Logger.LogInfo($"Registered {count} carpet pieces");
+            Logger.LogInfo($"Registered {count} carpet pieces from {textures.Count} design(s)");
         }
 
-        private bool AddPiece(GameObject template, Shape shape, string design, Material material)
+        private bool AddPiece(GameObject template, Variant variant, string design, Material material)
         {
-            var source = _bundle.LoadAsset<GameObject>(shape.Asset);
+            var source = _bundle.LoadAsset<GameObject>(variant.Asset);
             if (source == null)
             {
-                Logger.LogError($"Prefab '{shape.Asset}' missing from bundle");
+                Logger.LogError($"Prefab '{variant.Asset}' missing from bundle");
                 return false;
             }
 
-            GameObject prefab = PrefabManager.Instance.CreateClonedPrefab($"{shape.Asset}_{design}", template);
+            // Prefab names are saved in worlds: never rename one. Straight pieces keep the 0.1.0 names.
+            string prefabName = variant.Kind == "straight"
+                ? $"{variant.Asset}_{design}"
+                : $"{variant.Asset}_{variant.Kind}_{design}";
+            GameObject prefab = PrefabManager.Instance.CreateClonedPrefab(prefabName, template);
 
             // Replace the straw rug's model and collider with ours.
             foreach (Transform child in prefab.transform.Cast<Transform>().ToList())
@@ -135,12 +159,12 @@ namespace Carpets
 
             var config = new PieceConfig
             {
-                Name = $"{Title(design)} {shape.Label}",
-                Description = $"A {design.Replace('_', ' ')} {shape.Label}.",
+                Name = $"{Title(design)} {variant.Label}",
+                Description = $"A {design.Replace('_', ' ')} {variant.Label}.",
                 PieceTable = "Hammer",
-                Category = "Furniture",
+                Category = Category,
                 CraftingStation = "piece_workbench",
-                Requirements = shape.Cost,
+                Requirements = new[] { new RequirementConfig("LeatherScraps", variant.Scraps, 0, true) },
             };
             Sprite icon = RenderManager.Instance.Render(prefab, RenderManager.IsometricRotation);
             if (icon != null)
@@ -170,9 +194,6 @@ namespace Carpets
                 return AssetBundle.LoadFromMemory(bytes);
             }
         }
-
-        private static bool IsDesignTexture(Texture2D t) =>
-            t.name.StartsWith(TexturePrefix) && !t.name.EndsWith(NormalSuffix);
 
         private static string Title(string design) =>
             CultureInfo.InvariantCulture.TextInfo.ToTitleCase(design.Replace('_', ' '));

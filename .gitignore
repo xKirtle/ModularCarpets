@@ -22,6 +22,9 @@
 /CarpetsUnity/.vs/
 /CarpetsUnity/.vscode/
 /CarpetsUnity/MemoryCaptures/
+# composed piece textures are generated from designs/ by make_carpets.py
+/CarpetsUnity/Assets/Carpets/Textures/*
+!/CarpetsUnity/Assets/Carpets/Textures/.gitkeep
 
 # ---- C# mod ----
 /CarpetsMod/bin/

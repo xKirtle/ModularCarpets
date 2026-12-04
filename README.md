@@ -1,10 +1,9 @@
 # Modular Carpets (Valheim)
 
-A BepInEx + Jötunn mod that adds modular carpets to the hammer's Furniture tab:
-
-- **Flat 2×2 carpet tile**: snaps edge to edge.
-- **Stair runner**: follows the zig-zag of the stone, grausten and black marble stairs and snaps
-  directly onto them. Open wood/ashwood stairs are intentionally not supported.
+A BepInEx + Jötunn mod that adds modular carpets to the hammer's own **Carpets** tab: floor tiles
+with ends, corners and junctions, and stair runners that follow the zig-zag of the stone, grausten
+and black marble stairs and snap directly onto them. Open wood/ashwood stairs are intentionally not
+supported.
 
 Each carpet is a clone of the vanilla straw rug with its model swapped out, so health, comfort,
 burning, sounds and effects behave like a vanilla rug.
@@ -13,9 +12,9 @@ burning, sounds and effects behave like a vanilla rug.
 
 | Path | What |
 |---|---|
-| `carpets/make_carpets.py` | Blender script that generates the meshes (run headless) |
+| `designs/<design>/` | Carpet designs: `field.png` + `border.png` |
+| `carpets/make_carpets.py` | Blender script (run headless) that generates the meshes and composes the piece textures |
 | `CarpetsUnity/` | Unity 6000.0.85f2 project (Valheim 1.0.32's Unity version). Builds the prefabs and `carpets` AssetBundle |
-| `CarpetsUnity/Assets/Carpets/Textures/` | Carpet designs: `carpet_<design>.png`, optional `carpet_<design>_normal.png` |
 | `CarpetsMod/` | The BepInEx plugin (C#, .NET Framework 4.7.1, bundle embedded) |
 | `build.ps1` | Full build: Blender → Unity → MSBuild (`-Deploy` copies the DLL to the mod profile) |
 | `stair_dimensions.md` | Measured vanilla stair geometry and snap points |
@@ -33,15 +32,34 @@ with Jötunn installed. All paths are parameters of `build.ps1`.
 The "Carpets Test" profile holds only BepInEx and Jötunn. In r2modman, select it and click
 **Start modded**.
 
+## Pieces
+
+Every design gets all of these in the hammer's **Carpets** tab:
+
+| Piece | Mesh | Ribbon (border) |
+|---|---|---|
+| Carpet | 2×2 | both sides |
+| Carpet end | 2×2 | both sides + one end |
+| Carpet corner | 2×2 | two adjacent sides, turning around the outside |
+| Carpet T-junction | 2×2 | one side; inner corners toward the branches |
+| Carpet crossing | 2×2 | inner corners only |
+| Stair runner | stone stair, 2 m | both sides |
+| Wide carpet | 4×2 | outer sides |
+| Wide stair runner | two stone stairs side by side, 4 m | outer sides |
+
 ## Adding a design
 
-Drop `carpet_<design>.png` into `CarpetsUnity/Assets/Carpets/Textures/` and run
-`.\build.ps1 -SkipBlender`. Every design automatically gets a floor tile and a stair runner.
+Create `designs/<design>/` with two images and run `.\build.ps1`:
 
-Texture rules:
-- U runs across the carpet's width and is clamped, so side borders belong at the left and right edges.
-- V runs along its length and repeats. A floor tile covers 1.0 V and a stair runner 1.5 V, so for
-  seamless joins the pattern must repeat every 0.5 V (1 m).
+- `field.png`: the tileable middle pattern at 256 px per metre. Its size must divide 256 px, so the
+  pattern repeats every 1 m, ½ m or ¼ m; that keeps stairs and floors aligned. Use a pattern that
+  looks the same when rotated 90°, so it continues across junctions.
+- `border.png`: the ribbon's cross-section. Column 0 is the carpet's outer edge; the width is the
+  ribbon width (48 px ≈ 19 cm). The height must be 256 px (repeats every 1 m).
+
+`carpets/make_carpets.py` composes one texture per piece kind (`carpet_<design>__<kind>.png`),
+mitring the ribbon where it closes and turning it at inner corners. The previews it renders
+(`carpets/preview_*.png`) show a sample layout of every piece.
 
 ## Legal
 
