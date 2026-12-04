@@ -2,10 +2,10 @@
 Valheim carpet generator: meshes + per-piece textures.
 
 Meshes (exported as FBX for Unity):
-  * Carpet_Floor_2x2   flat 2 x 2 m tile (used by straight / end / corner / tee / cross)
-  * Carpet_Floor_4x2   flat 4 x 2 m tile (wide straight, two stairs side by side)
-  * Carpet_Stair       runner for stone / grausten / black marble stairs (2 m wide)
-  * Carpet_Stair_Wide  the same runner, 4 m wide (two stairs side by side)
+  * Carpet_Floor_2x2   flat 2 x 2 m tile (every floor kind except the reducer)
+  * Carpet_Floor_4x2   flat 4 x 2 m tile (centred wide-to-narrow reducer)
+  * Carpet_Stair       runner for stone / grausten / black marble stairs (2 m wide); wider
+                       staircases combine the edge / fill variants, one per stair
 
 Textures: every design in designs/<name>/ provides
   * field.png    tileable middle pattern; its size sets the repeat (PX_PER_M px = 1 m),
@@ -68,16 +68,19 @@ KINDS = {
     "tee":      ((1, 1), [V(-1, -INF, INF), V(1, -INF, -1), H(-1, 1, INF), V(1, 1, INF), H(1, 1, INF)]),
     "cross":    ((1, 1), [V(1, -INF, -1), H(-1, 1, INF), V(1, 1, INF), H(1, 1, INF),
                           V(-1, -INF, -1), H(-1, -INF, -1), V(-1, 1, INF), H(1, -INF, -1)]),
-    # 4 x 2 m: wide carpet coming from the S side
-    "wide":     ((2, 1), [V(-2, -INF, INF), V(2, -INF, INF)]),
-    "wide_end": ((2, 1), [V(-2, -1, INF), V(2, -1, INF), H(-1, -2, 2)]),
-    # narrows to a regular carpet leaving the N side: centred / along the W half / along the E half
-    "reducer":       ((2, 1), [V(-2, -1, INF), V(2, -1, INF), H(-1, -2, -1), H(-1, 1, 2),
-                               V(-1, -INF, -1), V(1, -INF, -1)]),
-    "reducer_west":  ((2, 1), [V(-2, -INF, INF), V(2, -1, INF), H(-1, 0, 2), V(0, -INF, -1)]),
-    "reducer_east":  ((2, 1), [V(2, -INF, INF), V(-2, -1, INF), H(-1, -2, 0), V(0, -INF, -1)]),
-    # wide carpet ends and splits into regular carpets leaving W and E
-    "wide_tee": ((2, 1), [H(-1, -INF, INF), V(-2, 1, INF), H(1, -INF, -2), V(2, 1, INF), H(1, 2, INF)]),
+    # Modular 2 x 2 pieces for carpets several columns wide (carpet continues past open sides,
+    # including diagonally, so open corners get no inner square)
+    "edge":          ((1, 1), [V(-1, -INF, INF)]),
+    "edge_mirror":   ((1, 1), [V(1, -INF, INF)]),        # stairs can't rotate: E-side edge
+    "fill":          ((1, 1), []),
+    "outer_corner":  ((1, 1), [V(-1, -1, INF), H(-1, -1, INF)]),
+    # edge whose neighbouring column ends here while this column carries on (offset narrowing,
+    # T-splits): inner corner at the NE / SE corner
+    "edge_inner_ne": ((1, 1), [V(-1, -INF, INF), V(1, -INF, -1), H(-1, 1, INF)]),
+    "edge_inner_se": ((1, 1), [V(-1, -INF, INF), V(1, 1, INF), H(1, 1, INF)]),
+    # 4 x 2 m: two columns coming from the S side narrow to a centred regular carpet leaving N
+    "reducer": ((2, 1), [V(-2, -1, INF), V(2, -1, INF), H(-1, -2, -1), H(-1, 1, 2),
+                         V(-1, -INF, -1), V(1, -INF, -1)]),
 }
 
 
@@ -256,11 +259,7 @@ def stair_snaps(hx):
     # Only bottom-front and top-back. The vanilla stair also has "inner" points at the foot of
     # its back; copying them made auto-snap pair our inner point with the stair's top (+1 m).
     xs = [-hx, hx]
-    pts = numbered("$hud_snappoint_bottom", xs, 0.0, 1.0) + numbered("$hud_snappoint_top", xs, 1.0, -1.0)
-    if hx > 1:
-        pts += [("$hud_snappoint_bottom $hud_snappoint_center", (0.0, 0.0, 1.0)),
-                ("$hud_snappoint_top $hud_snappoint_center", (0.0, 1.0, -1.0))]
-    return pts
+    return numbered("$hud_snappoint_bottom", xs, 0.0, 1.0) + numbered("$hud_snappoint_top", xs, 1.0, -1.0)
 
 
 # ---------------------------------------------------------------- images
@@ -345,6 +344,9 @@ def build_textures(out):
     ensure_placeholder_design()
     tex_dir = os.path.join(out, "export", "textures")
     os.makedirs(tex_dir, exist_ok=True)
+    for old in os.listdir(tex_dir):                  # drop kinds/designs that no longer exist
+        if old.endswith(".png"):
+            os.remove(os.path.join(tex_dir, old))
     preview = {}
     for design in sorted(os.listdir(DESIGNS)):
         src = os.path.join(DESIGNS, design)
@@ -415,13 +417,14 @@ def build_preview(scene, meshes, images, out):
     ground = make_material("ProxyGround", flat_image("ground", (0.30, 0.27, 0.22)))
     mats = {k: make_material(f"Carpet_{k}", img) for k, img in images.items()}
 
-    for cx, w in ((0.0, 2.0), (8.0, 4.0)):            # proxy stone stairs: single and double
+    for cx in (0.0, 7.0, 9.0):                       # proxy stone stairs: a single one and a pair
         for n in range(1, STEPS + 1):
-            box(f"step{cx}_{n}", cx - w / 2 - 0.02, cx + w / 2 + 0.02, 0, RISE * n, 1 - RUN * n, 1 - RUN * (n - 1), stone, coll)
-    box("ground", -7, 25, -0.2, 0, 1, 13, ground, coll)
-    box("landing", -7, 25, -0.2, 1, -8, -1, stone, coll)
+            box(f"step{cx}_{n}", cx - 1.02, cx + 1.02, 0, RISE * n, 1 - RUN * n, 1 - RUN * (n - 1), stone, coll)
+    box("ground", -7, 28, -0.2, 0, 1, 16, ground, coll)
+    box("landing", -7, 28, -0.2, 1, -8, -1, stone, coll)
 
-    f2, f4, st, stw = meshes
+    # yaw (degrees) turns a piece's closed W side to: 0 -> W, 90 -> N, 180 -> E, -90 -> S
+    f2, f4, st = meshes
     # Single-width network: stair -> straight -> cross with arms -> ends / tee / corner.
     place(coll, st, mats, "straight", (0, 0, 0))
     place(coll, f2, mats, "straight", (0, 0, 2))
@@ -438,23 +441,40 @@ def build_preview(scene, meshes, images, out):
     place(coll, f2, mats, "end", (4, 0, 6), 180)
     place(coll, f2, mats, "straight", (0, 1, -2))
     place(coll, f2, mats, "end", (0, 1, -4))
-    # Double-width: wide stair runner; below it a centred reducer, above it a wide T split.
-    place(coll, stw, mats, "wide", (8, 0, 0))
-    place(coll, f4, mats, "wide", (8, 0, 2))
-    place(coll, f4, mats, "reducer", (8, 0, 4), 180)
-    place(coll, f2, mats, "straight", (8, 0, 6))
-    place(coll, f2, mats, "end", (8, 0, 8), 180)
-    place(coll, f4, mats, "wide", (8, 1, -2))
-    place(coll, f4, mats, "wide_tee", (8, 1, -4))
+    # Two stairs side by side: right-edge + left-edge runners (as seen walking up, toward -z).
+    place(coll, st, mats, "edge", (7, 0, 0))
+    place(coll, st, mats, "edge_mirror", (9, 0, 0))
+    # Below: two edge columns, then the east column stops (outer corner) and the west column
+    # carries on as a regular carpet (edge with inner corner at its SE).
+    place(coll, f2, mats, "edge", (7, 0, 2))
+    place(coll, f2, mats, "edge", (9, 0, 2), 180)
+    place(coll, f2, mats, "edge_inner_se", (7, 0, 4))
+    place(coll, f2, mats, "outer_corner", (9, 0, 4), 180)
+    place(coll, f2, mats, "straight", (7, 0, 6))
+    place(coll, f2, mats, "end", (7, 0, 8), 180)
+    # Above: two edge columns end in a T split, regular carpets leaving west and east.
+    place(coll, f2, mats, "edge", (7, 1, -2))
+    place(coll, f2, mats, "edge", (9, 1, -2), 180)
+    place(coll, f2, mats, "edge_inner_se", (7, 1, -4), 90)
+    place(coll, f2, mats, "edge_inner_ne", (9, 1, -4), 90)
     place(coll, f2, mats, "straight", (5, 1, -4), 90)
     place(coll, f2, mats, "straight", (11, 1, -4), 90)
-    # Offset reducers (narrow side north) with wide ends closing the wide side.
-    for cx, kind, nx in ((15, "reducer_west", 14), (21, "reducer_east", 22)):
-        place(coll, f4, mats, "wide_end", (cx, 0, 10), 180)
-        place(coll, f4, mats, "wide", (cx, 0, 8))
-        place(coll, f4, mats, kind, (cx, 0, 6))
-        place(coll, f2, mats, "straight", (nx, 0, 4))
-        place(coll, f2, mats, "end", (nx, 0, 2))
+    # A 3 x 3 room rug: outer corners, edges and fill.
+    for (dx, dz), (kind, yaw) in {
+        (-2, -2): ("outer_corner", 0), (2, -2): ("outer_corner", 90),
+        (2, 2): ("outer_corner", 180), (-2, 2): ("outer_corner", -90),
+        (0, -2): ("edge", 90), (0, 2): ("edge", -90), (-2, 0): ("edge", 0), (2, 0): ("edge", 180),
+        (0, 0): ("fill", 0),
+    }.items():
+        place(coll, f2, mats, kind, (17 + dx, 0, 7 + dz), yaw)
+    # Centred reducer: a two-column carpet narrowing to a regular one.
+    place(coll, f2, mats, "outer_corner", (23, 0, 3))
+    place(coll, f2, mats, "outer_corner", (25, 0, 3), 90)
+    place(coll, f2, mats, "edge", (23, 0, 5))
+    place(coll, f2, mats, "edge", (25, 0, 5), 180)
+    place(coll, f4, mats, "reducer", (24, 0, 7), 180)
+    place(coll, f2, mats, "straight", (24, 0, 9))
+    place(coll, f2, mats, "end", (24, 0, 11), 180)
 
     scene.render.engine = "BLENDER_WORKBENCH"
     shading = scene.display.shading
@@ -471,8 +491,8 @@ def build_preview(scene, meshes, images, out):
     shots = {
         "preview_overview.png": ("PERSP", (14.0, 11.0, 16.0), (3.0, 0.3, 2.5), 30),
         "preview_topdown.png": ("ORTHO", (0.0, 20.0, 3.0), (0.0, 0.0, 3.0), 12.5),
-        "preview_wide.png": ("PERSP", (13.5, 4.5, 6.0), (8.0, 0.5, 0.0), 32),
-        "preview_wide_joins.png": ("ORTHO", (15.0, 20.0, 2.5), (15.0, 0.0, 2.5), 25.0),
+        "preview_stairs.png": ("PERSP", (13.5, 4.5, 6.0), (8.0, 0.5, 0.0), 32),
+        "preview_modular.png": ("ORTHO", (16.0, 20.0, 4.0), (16.0, 0.0, 4.0), 26.0),
     }
     for fname, (ptype, loc, target, lens) in shots.items():
         cam.data.type = ptype
@@ -523,7 +543,6 @@ def main():
         ("Carpet_Floor_2x2", floor_profile(), 2.0, floor_snaps(1.0)),
         ("Carpet_Floor_4x2", floor_profile(), 4.0, floor_snaps(2.0)),
         ("Carpet_Stair", stair_profile(), 2.0, stair_snaps(1.0)),
-        ("Carpet_Stair_Wide", stair_profile(), 4.0, stair_snaps(2.0)),
     ]
     meshes = []
     for name, (prof, smooth), width, snaps in shapes:

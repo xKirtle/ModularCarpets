@@ -15,7 +15,7 @@ namespace Carpets
     /// <summary>
     /// Adds modular carpet pieces to the hammer.
     ///
-    /// The embedded AssetBundle holds one prefab per mesh (2x2 / 4x2 floor, 2 m / 4 m stair runner)
+    /// The embedded AssetBundle holds one prefab per mesh (2x2 / 4x2 floor, stair runner)
     /// and, per design, one composed texture per piece kind: "carpet_&lt;design&gt;__&lt;kind&gt;".
     /// Each <see cref="Variant"/> pairs a mesh with a kind; every design gets every variant whose
     /// texture exists. A piece is made by cloning the vanilla straw rug and swapping in our model,
@@ -29,7 +29,7 @@ namespace Carpets
     {
         public const string PluginGuid = "modularcarpets.valheim";
         public const string PluginName = "Modular Carpets";
-        public const string PluginVersion = "0.4.0";
+        public const string PluginVersion = "0.5.0";
 
         private const string BundleResource = "carpets";
         private const string TemplatePrefab = "rug_straw";
@@ -61,15 +61,19 @@ namespace Carpets
             new Variant("Carpet_Floor_2x2", "corner", "carpet corner", 4),
             new Variant("Carpet_Floor_2x2", "tee", "carpet T-junction", 4),
             new Variant("Carpet_Floor_2x2", "cross", "carpet crossing", 4),
-            new Variant("Carpet_Stair", "straight", "stair runner", 6),
-            new Variant("Carpet_Floor_4x2", "wide", "wide carpet", 8),
-            new Variant("Carpet_Stair_Wide", "wide", "wide stair runner", 12),
-            new Variant("Carpet_Floor_4x2", "wide_end", "wide carpet end", 8),
-            new Variant("Carpet_Floor_4x2", "wide_tee", "wide carpet T-split", 8),
+            // Modular pieces: combine them to build carpets of any width.
+            new Variant("Carpet_Floor_2x2", "edge", "carpet edge", 4),
+            new Variant("Carpet_Floor_2x2", "outer_corner", "carpet outer corner", 4),
+            // edge + inner-corner square; left/right as seen from the border, looking into the carpet
+            new Variant("Carpet_Floor_2x2", "edge_inner_se", "carpet edge, inner corner left", 4),
+            new Variant("Carpet_Floor_2x2", "edge_inner_ne", "carpet edge, inner corner right", 4),
+            new Variant("Carpet_Floor_2x2", "fill", "carpet fill", 4),
             new Variant("Carpet_Floor_4x2", "reducer", "wide-to-narrow reducer", 8),
-            // left/right as seen standing on the wide part, looking toward the narrow end
-            new Variant("Carpet_Floor_4x2", "reducer_east", "wide-to-narrow reducer (left)", 8),
-            new Variant("Carpet_Floor_4x2", "reducer_west", "wide-to-narrow reducer (right)", 8),
+            new Variant("Carpet_Stair", "straight", "stair runner", 6),
+            // left/right as seen walking up the stairs (stairs can't be mirrored by rotation)
+            new Variant("Carpet_Stair", "edge_mirror", "stair runner, left edge", 6),
+            new Variant("Carpet_Stair", "edge", "stair runner, right edge", 6),
+            new Variant("Carpet_Stair", "fill", "stair runner, fill", 6),
         };
 
         private AssetBundle _bundle;
@@ -142,10 +146,8 @@ namespace Carpets
                 return false;
             }
 
-            // Prefab names are saved in worlds: never rename one. Straight pieces keep the 0.1.0 names.
-            string prefabName = variant.Kind == "straight"
-                ? $"{variant.Asset}_{design}"
-                : $"{variant.Asset}_{variant.Kind}_{design}";
+            // Prefab names are saved in worlds: renaming one makes placed pieces vanish.
+            string prefabName = $"{variant.Asset}_{variant.Kind}_{design}";
             GameObject prefab = PrefabManager.Instance.CreateClonedPrefab(prefabName, template);
 
             // Replace the straw rug's model and collider with ours.

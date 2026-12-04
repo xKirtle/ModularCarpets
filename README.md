@@ -43,16 +43,22 @@ Every design gets all of these in the hammer's **Carpets** tab:
 | Carpet corner | 2×2 | two adjacent sides, turning around the outside |
 | Carpet T-junction | 2×2 | one side; inner corners toward the branches |
 | Carpet crossing | 2×2 | inner corners only |
-| Stair runner | stone stair, 2 m | both sides |
-| Wide carpet | 4×2 | outer sides |
-| Wide stair runner | two stone stairs side by side, 4 m | outer sides |
-| Wide carpet end | 4×2 | outer sides + one end |
-| Wide carpet T-split | 4×2 | wide carpet ends and splits into regular carpets to both sides |
-| Wide-to-narrow reducer | 4×2 | narrows to a centred regular carpet |
-| Wide-to-narrow reducer (left / right) | 4×2 | narrows to a regular carpet in line with one side |
+| Carpet edge | 2×2 | one side |
+| Carpet outer corner | 2×2 | two adjacent sides, without the inner-corner square |
+| Carpet edge, inner corner left / right | 2×2 | one side + an inner-corner square at the far edge |
+| Carpet fill | 2×2 | none |
+| Wide-to-narrow reducer | 4×2 | 4 m wide carpet narrows to a centred regular carpet |
+| Stair runner | stone stair | both sides |
+| Stair runner, left / right edge | stone stair | one side (left/right walking up) |
+| Stair runner, fill | stone stair | none |
 
-Wide tiles have snap points every metre along their long edges, so regular carpets attach
-centred or flush with either side.
+The edge, outer corner, inner-corner and fill pieces combine into carpets of any width or shape:
+two edges side by side make a 4 m carpet, a field of fills bordered by edges and outer corners
+makes a room rug, and the inner-corner pieces join a wide carpet to a branch. Stair runners can't
+be mirrored by rotating, so their edge comes in a left and a right version.
+
+The reducer has snap points every metre along its long edges, so carpets attach centred or flush
+with either side.
 
 ## Adding a design
 

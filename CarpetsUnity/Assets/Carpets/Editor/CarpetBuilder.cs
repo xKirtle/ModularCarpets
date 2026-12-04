@@ -39,7 +39,6 @@ namespace Carpets.Editor
             new ShapeDef { Name = "Carpet_Floor_2x2", MeshCollider = false },
             new ShapeDef { Name = "Carpet_Floor_4x2", MeshCollider = false },
             new ShapeDef { Name = "Carpet_Stair", MeshCollider = true },
-            new ShapeDef { Name = "Carpet_Stair_Wide", MeshCollider = true },
         };
 
         [MenuItem("Carpets/Build AssetBundle")]
