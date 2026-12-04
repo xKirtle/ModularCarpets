@@ -101,9 +101,17 @@ The ground colours are sampled from the materials' own game textures; each palet
 roles: `ground`, `deep` (hems, bands), `motif` and `accent`. A new colour is one line in
 `palettes.txt` (and 15 new pieces per pattern).
 
-Carpets are painted when the game loads, at 128 px per metre by default (about 30 MB of video
-memory for all of them); the `Full resolution textures` config option paints them at 256 px per
-metre instead. Hammer icons are rendered once and cached by Jötunn.
+## Size and performance
+
+The whole mod is one DLL of about 0.5 MB: the bundle only holds each pattern's colour-role masks
+and the three meshes, and the mod paints all 720 textures (6 patterns × 10 colours × 12 piece
+shapes) when the game loads. Shipping them pre-painted would be a download of roughly 20 MB.
+
+Painting runs on every CPU core and takes well under a second on a modern CPU; registering the 900
+pieces takes about 2.5 s in all. Textures are painted at 128 px per metre by default (about 33 MB
+of video memory for all of them); the `Full resolution textures` config option paints them at
+256 px per metre instead (about 130 MB). Hammer icons are rendered once and cached by Jötunn.
+
 ## Adding a pattern
 
 Patterns are colour-role masks, not pictures: the mod paints them in every colour when the game loads
