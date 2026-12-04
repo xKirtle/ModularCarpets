@@ -1,6 +1,6 @@
 # Thunderstore CLI (tcli) settings for publishing the package that build.ps1 -Package builds.
-# The publish workflow also passes the namespace, name, version and repository on the command
-# line, which take precedence over this file.
+# The publish workflow uploads a prebuilt zip (tcli publish --file): the team is the namespace
+# below, the package name and version come from the zip's manifest.json.
 [config]
 schemaVersion = "0.0.1"
 

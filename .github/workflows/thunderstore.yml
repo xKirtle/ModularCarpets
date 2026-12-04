@@ -64,7 +64,7 @@ jobs:
           TCLI_AUTH_TOKEN: ${{ secrets.TCLI_AUTH_TOKEN }}
         run: |
           if [ -z "$TCLI_AUTH_TOKEN" ]; then echo "::error::Repository secret TCLI_AUTH_TOKEN is not set"; exit 1; fi
-          dotnet tool install -g tcli
+          dotnet tool install -g tcli --version 0.2.4
+          # With --file, the team comes from thunderstore.toml and name/version from the zip's manifest
           tcli publish --config-path thunderstore/thunderstore.toml --file "out/ModularCarpets-${TAG#v}.zip" \
-            --package-namespace Kirtle --package-name ModularCarpets --package-version "${TAG#v}" \
             --repository https://thunderstore.io
