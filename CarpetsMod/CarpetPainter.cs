@@ -17,15 +17,18 @@ namespace Carpets
     }
 
     /// <summary>
-    /// Paints carpet textures at runtime. The bundle holds, per pattern and piece kind, a mask of
-    /// colour roles ("carpet_&lt;pattern&gt;__&lt;kind&gt;", R8: code = role * 64 + shade_level, shade =
-    /// level / 32) and one fibre texture per pattern ("carpet_&lt;pattern&gt;__noise", value / 255 + 0.5).
-    /// A palette fills the roles in. Materials are made on first use and cached, so only colours
-    /// that are actually placed cost memory. Mirrors colourise() in carpets/make_carpets.py.
+    /// Paints carpet textures when the game loads. The bundle holds, per pattern and piece kind, a
+    /// mask of colour roles ("carpet_&lt;pattern&gt;__&lt;kind&gt;", R8: code = role * 64 + shade_level,
+    /// shade = level / 32) and one fibre texture per pattern ("carpet_&lt;pattern&gt;__noise", value /
+    /// 255 + 0.5). A palette fills the roles in, so the bundle holds each pattern once instead of
+    /// once per colour. Mirrors colourise() in carpets/make_carpets.py.
     /// </summary>
     internal static class CarpetPainter
     {
         public static readonly List<Palette> Palettes = new List<Palette>();
+
+        /// <summary>1 = full mask resolution (256 px/m), 2 = half (128 px/m, a quarter of the memory).</summary>
+        public static int Downscale = 2;
 
         private static readonly Dictionary<string, Texture2D> Masks = new Dictionary<string, Texture2D>();
         private static readonly Dictionary<string, byte[]> Noise = new Dictionary<string, byte[]>();
@@ -50,7 +53,6 @@ namespace Carpets
 
         public static Material Get(string pattern, string kind, int colour)
         {
-            colour = Mathf.Clamp(colour, 0, Palettes.Count - 1);
             string key = $"{pattern}|{kind}|{colour}";
             if (Cache.TryGetValue(key, out Material material) && material != null)
                 return material;
@@ -75,20 +77,30 @@ namespace Carpets
             for (int r = 0; r < 4; r++)
                 roles[r] = new Vector3(palette.Roles[r].r, palette.Roles[r].g, palette.Roles[r].b) * 255f;
 
-            var pixels = new Color32[w * h];
-            for (int y = 0; y < h; y++)
+            // Paint at mask resolution, averaging s x s blocks into each output pixel.
+            int s = Mathf.Max(1, Downscale), ow = w / s, oh = h / s;
+            float norm = 1f / (s * s);
+            var pixels = new Color32[ow * oh];
+            for (int oy = 0; oy < oh; oy++)
             {
-                int row = y * w, nrow = (y % nh) * nw;
-                for (int x = 0; x < w; x++)
+                for (int ox = 0; ox < ow; ox++)
                 {
-                    int code = codes[row + x];
-                    float k = (code & 63) / 32f * (noise[nrow + x % nw] / 255f + 0.5f);
-                    Vector3 c = roles[code >> 6] * k;
-                    pixels[row + x] = new Color32(Byte(c.x), Byte(c.y), Byte(c.z), 255);
+                    Vector3 sum = Vector3.zero;
+                    for (int y = oy * s; y < oy * s + s; y++)
+                    {
+                        int row = y * w, nrow = (y % nh) * nw;
+                        for (int x = ox * s; x < ox * s + s; x++)
+                        {
+                            int code = codes[row + x];
+                            sum += roles[code >> 6] * ((code & 63) / 32f * (noise[nrow + x % nw] / 255f + 0.5f));
+                        }
+                    }
+                    sum *= norm;
+                    pixels[oy * ow + ox] = new Color32(Byte(sum.x), Byte(sum.y), Byte(sum.z), 255);
                 }
             }
 
-            var tex = new Texture2D(w, h, TextureFormat.RGBA32, true, false)
+            var tex = new Texture2D(ow, oh, TextureFormat.RGB24, true, false)   // RGB compresses to DXT1
             {
                 name = $"carpet_{pattern}__{kind}__{palette.Id}",
                 wrapModeU = TextureWrapMode.Clamp,     // side borders stay at the edges

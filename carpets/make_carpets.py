@@ -405,6 +405,13 @@ def build_textures(out):
     if not sheet:
         raise RuntimeError(f"no patterns in {DESIGNS}: run designs/make_designs.py or add one")
     design_sheet(sheet, palettes, os.path.join(out, "preview_designs.png"))
+    docs = os.path.join(REPO, "docs", "patterns")         # the README's pattern gallery
+    os.makedirs(docs, exist_ok=True)
+    for old in os.listdir(docs):
+        if old.endswith(".png") and old[:-4] not in sheet:
+            os.remove(os.path.join(docs, old))
+    for pattern in sheet:
+        pattern_sheet(sheet[pattern], palettes, os.path.join(docs, f"{pattern}.png"))
     return preview
 
 
@@ -415,6 +422,32 @@ SHEET_TILES = {
     (0, 1): ("edge", 0), (1, 1): ("fill", 0), (2, 1): ("edge", 2),
     (0, 0): ("outer_corner", 3), (1, 0): ("edge", 3), (2, 0): ("outer_corner", 2),
 }
+
+
+SHEET_COLS, SHEET_LABEL = 5, 40      # pattern sheets: colours per row, px left above each rug for a label
+
+
+def pattern_sheet(entry, palettes, path, px_per_m=64):
+    """One pattern as a 3 x 3 room rug in every colour, large enough to judge the motif.
+    Leaves SHEET_LABEL px above each rug (filled by carpets/label_sheets.ps1, run by build.ps1)."""
+    composed, fibre = entry
+    s = PX_PER_M // px_per_m
+    t, gap = 2 * px_per_m, px_per_m // 2
+    cell_px = 3 * t
+    rows = (len(palettes) + SHEET_COLS - 1) // SHEET_COLS
+    H = rows * (cell_px + SHEET_LABEL + gap) + gap
+    img = np.full((H, SHEET_COLS * (cell_px + gap) + gap, 4), 0.30, np.float32)
+    img[..., 3] = 1.0
+    for j, (_, _, _, colours) in enumerate(palettes):
+        r, col = divmod(j, SHEET_COLS)
+        top = gap + r * (cell_px + SHEET_LABEL + gap) + SHEET_LABEL      # from the top of the image
+        y0 = H - top - cell_px                                         # row 0 is the bottom
+        x0 = gap + col * (cell_px + gap)
+        for (gx, gy), (kind, k) in SHEET_TILES.items():
+            a = colourise(composed[kind], fibre, colours)
+            small = a.reshape(a.shape[0] // s, s, a.shape[1] // s, s, 4).mean(axis=(1, 3))
+            img[y0 + gy * t:y0 + (gy + 1) * t, x0 + gx * t:x0 + (gx + 1) * t] = np.rot90(small, k)
+    save_rgba(img, path)
 
 
 def design_sheet(sheet, palettes, path, px_per_m=32):

@@ -25,7 +25,7 @@ namespace Carpets
             "stone_stair", "piece_grausten_stonestair", "blackmarble_stair",
         };
 
-        internal static readonly AccessTools.FieldRef<Player, GameObject> Ghost =
+        private static readonly AccessTools.FieldRef<Player, GameObject> Ghost =
             AccessTools.FieldRefAccess<Player, GameObject>("m_placementGhost");
         private static readonly AccessTools.FieldRef<Player, int> ManualSnapPoint =
             AccessTools.FieldRefAccess<Player, int>("m_manualSnapPoint");

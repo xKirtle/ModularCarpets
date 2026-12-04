@@ -35,6 +35,8 @@ if (-not $SkipBlender) {
         & $Blender --background --factory-startup --python (Join-Path $root 'carpets\make_carpets.py') 2>&1 |
             Where-Object { $_ -match '\[carpets\]|Error|Traceback' }
     }
+    & (Join-Path $root 'carpets\label_sheets.ps1')   # README gallery: colour names on the pattern sheets
+
     # Mirror the generated models: drop shapes that are no longer generated.
     $srcFbx = Join-Path $root 'carpets\export'
     $dstFbx = Join-Path $unityProject 'Assets\Carpets\Models'
