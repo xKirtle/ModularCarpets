@@ -17,7 +17,7 @@ namespace Carpets
     [HarmonyPatch(typeof(Player), "UpdatePlacementGhost")]
     internal static class StairSnapPatch
     {
-        private const string Runner = "Carpet_Stair_";
+        private const string Runner = CarpetsPlugin.PrefabPrefix + "Stair_";
 
         // Stairs that share the vanilla stone stair profile (8 x 0.125 m rise, 0.25 m run).
         private static readonly HashSet<string> SupportedStairs = new HashSet<string>

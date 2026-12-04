@@ -32,7 +32,7 @@ namespace Carpets
     {
         public const string PluginGuid = "modularcarpets.valheim";
         public const string PluginName = "Modular Carpets";
-        public const string PluginVersion = "0.7.1";
+        public const string PluginVersion = "0.8.0";
 
         private const string BundleResource = "carpets";
         private const string PalettesResource = "palettes.txt";
@@ -150,6 +150,16 @@ namespace Carpets
                            $"in {timer.Elapsed.TotalSeconds:0.0} s (pieces and icons {timer.Elapsed.TotalSeconds - piecesStart:0.00} s)");
         }
 
+        /// <summary>Prefix of every piece's prefab name, unique to this mod.</summary>
+        public const string PrefabPrefix = "ModularCarpets_";
+
+        /// <summary>
+        /// e.g. "ModularCarpets_Floor_2x2_straight_jarl_redjute". Worlds and schematics store pieces
+        /// by this name: never change it for a released piece, or placed carpets disappear.
+        /// </summary>
+        private static string PrefabName(Variant variant, string pattern, Palette palette) =>
+            $"{PrefabPrefix}{variant.Asset.Substring("Carpet_".Length)}_{variant.Kind}_{pattern}_{palette.Id}";
+
         private bool AddPiece(GameObject template, Variant variant, string pattern, int colour)
         {
             var source = _bundle.LoadAsset<GameObject>(variant.Asset);
@@ -162,7 +172,7 @@ namespace Carpets
 
             // Prefab names are saved in worlds and schematics: renaming one makes placed pieces vanish.
             GameObject prefab = PrefabManager.Instance.CreateClonedPrefab(
-                $"{variant.Asset}_{variant.Kind}_{pattern}_{palette.Id}", template);
+                PrefabName(variant, pattern, palette), template);
 
             // Replace the straw rug's model and collider with ours.
             foreach (Transform child in prefab.transform.Cast<Transform>().ToList())
