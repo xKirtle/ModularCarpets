@@ -1,0 +1,38 @@
+# ---- Never commit Valheim's own assets or third-party tools ----
+/ValheimRipped/
+/tools/
+
+# ---- Blender generator outputs (rebuilt by build.ps1) ----
+/carpets/export/
+/carpets/textures/
+/carpets/preview_*.png
+/carpets/*.blend
+/carpets/*.blend1
+
+# ---- Unity ----
+/CarpetsUnity/[Ll]ibrary/
+/CarpetsUnity/[Tt]emp/
+/CarpetsUnity/[Oo]bj/
+/CarpetsUnity/[Ll]ogs/
+/CarpetsUnity/[Uu]ser[Ss]ettings/
+/CarpetsUnity/[Bb]uild/
+/CarpetsUnity/AssetBundles/
+/CarpetsUnity/*.csproj
+/CarpetsUnity/*.sln
+/CarpetsUnity/.vs/
+/CarpetsUnity/.vscode/
+/CarpetsUnity/MemoryCaptures/
+
+# ---- C# mod ----
+/CarpetsMod/bin/
+/CarpetsMod/obj/
+/CarpetsMod/.vs/
+*.user
+
+# ---- Packaging output ----
+/dist/
+
+# ---- OS / editor ----
+Thumbs.db
+.DS_Store
+.idea/
