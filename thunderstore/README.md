@@ -85,4 +85,4 @@ register the 900 pieces. Hammer icons are rendered once and cached.
 
 ## Source
 
-Source code, build instructions and how to add patterns: {{REPO}}
+Source code, build instructions and how to add patterns: {{REPO}} (MIT licence).

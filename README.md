@@ -160,5 +160,8 @@ The 3D previews it renders (`carpets/preview_*.png`) show a sample layout of eve
 
 ## Legal
 
+The mod's code, patterns and artwork are under the MIT licence (`LICENSE`). Valheim and its
+assets belong to Iron Gate; the mod ships none of them (it clones the vanilla rug at runtime).
+
 Never commit Valheim's own assets. The AssetRipper export (`ValheimRipped/`) is reference material
 only and is git-ignored.
