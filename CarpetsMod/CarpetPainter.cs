@@ -80,10 +80,13 @@ namespace Carpets
             {
                 List<Job> part = todo.GetRange(start, Math.Min(batch, todo.Count - start));
                 var prep = System.Diagnostics.Stopwatch.StartNew();
+                var raw = new Dictionary<string, byte[]>();     // one copy per mask, shared by its colours
                 foreach (Job job in part)                       // main thread: Unity calls
                 {
-                    Texture2D mask = Masks[MaskName(job.Pattern, job.Kind)];
-                    job.Codes = mask.GetRawTextureData();
+                    string name = MaskName(job.Pattern, job.Kind);
+                    Texture2D mask = Masks[name];
+                    if (!raw.TryGetValue(name, out job.Codes))
+                        raw[name] = job.Codes = mask.GetRawTextureData();
                     job.Width = mask.width;
                     job.Height = mask.height;
                     job.Noise = NoiseOf(job.Pattern);
@@ -133,9 +136,10 @@ namespace Carpets
             {
                 try
                 {
+                    var scratch = new Scratch();
                     int i;
                     while (failure == null && (i = System.Threading.Interlocked.Increment(ref next)) < part.Count)
-                        Render(part[i], s);
+                        Render(part[i], s, scratch);
                 }
                 catch (Exception e) { failure = e; }
             };
@@ -173,23 +177,27 @@ namespace Carpets
         private static string MaskName(string pattern, string kind) => $"carpet_{pattern}__{kind}";
 
         /// <summary>Worker thread: colours, mipmaps and DXT1 blocks for one job. No Unity API here.</summary>
-        private static void Render(Job job, int s)
+        private static void Render(Job job, int s, Scratch scratch)
         {
+            // Code -> colour (role colour x shade), 0..255 per channel.
             Palette palette = Palettes[job.Colour];
-            var roles = new float[12];
-            for (int r = 0; r < 4; r++)
+            float[] lut = scratch.Lut;
+            for (int code = 0; code < 256; code++)
             {
-                roles[r * 3] = palette.Roles[r].r * 255f;
-                roles[r * 3 + 1] = palette.Roles[r].g * 255f;
-                roles[r * 3 + 2] = palette.Roles[r].b * 255f;
+                Color role = palette.Roles[code >> 6];
+                float shade = (code & 63) / 32f * 255f;
+                lut[code * 3] = role.r * shade;
+                lut[code * 3 + 1] = role.g * shade;
+                lut[code * 3 + 2] = role.b * shade;
             }
 
-            // Paint at mask resolution, averaging s x s blocks into each output pixel.
+            // Paint at mask resolution, averaging s x s blocks into each output pixel. The noise is
+            // 256 px wide (checked by the build), so x wraps with & 255.
             byte[] codes = job.Codes, noise = job.Noise;
             int w = job.Width, ow = w / s, oh = job.Height / s;
-            int nw = 256, nh = noise.Length / 256;
+            int nh = noise.Length / 256;
             float norm = 1f / (s * s);
-            var level = new byte[ow * oh * 3];
+            byte[] level = scratch.Level(ow * oh * 3);
             for (int oy = 0; oy < oh; oy++)
             {
                 for (int ox = 0; ox < ow; ox++)
@@ -197,14 +205,14 @@ namespace Carpets
                     float r = 0f, g = 0f, b = 0f;
                     for (int y = oy * s; y < oy * s + s; y++)
                     {
-                        int row = y * w, nrow = (y % nh) * nw;
+                        int row = y * w, nrow = (y % nh) * 256;
                         for (int x = ox * s; x < ox * s + s; x++)
                         {
-                            int code = codes[row + x], role = (code >> 6) * 3;
-                            float k = (code & 63) / 32f * (noise[nrow + x % nw] / 255f + 0.5f);
-                            r += roles[role] * k;
-                            g += roles[role + 1] * k;
-                            b += roles[role + 2] * k;
+                            int c = codes[row + x] * 3;
+                            float k = Fibre[noise[nrow + (x & 255)]];
+                            r += lut[c] * k;
+                            g += lut[c + 1] * k;
+                            b += lut[c + 2] * k;
                         }
                     }
                     int o = (oy * ow + ox) * 3;
@@ -214,33 +222,52 @@ namespace Carpets
                 }
             }
 
-            // Full mip chain (box filter), each level DXT1-compressed.
-            var dxt = new List<byte[]>();
-            int lw = ow, lh = oh;
-            while (true)
+            // Full mip chain (box filter), each level DXT1-compressed straight into the job's data.
+            int size = 0, mips = 0;
+            for (int lw = ow, lh = oh; ; lw = Math.Max(1, lw / 2), lh = Math.Max(1, lh / 2))
             {
-                dxt.Add(Dxt1.Encode(level, lw, lh));
+                size += Dxt1.Size(lw, lh);
+                mips++;
                 if (lw == 1 && lh == 1)
                     break;
-                level = HalfSize(level, lw, lh, out lw, out lh);
             }
             job.OutWidth = ow;
             job.OutHeight = oh;
-            job.MipCount = dxt.Count;
-            job.Dxt = new byte[dxt.Sum(d => d.Length)];
-            int at = 0;
-            foreach (byte[] d in dxt)
+            job.MipCount = mips;
+            job.Dxt = new byte[size];
+            byte[] other = scratch.Other(ow * oh * 3 / 4 + 3);
+            for (int lw = ow, lh = oh, at = 0; ; )
             {
-                Buffer.BlockCopy(d, 0, job.Dxt, at, d.Length);
-                at += d.Length;
+                at += Dxt1.Encode(level, lw, lh, job.Dxt, at, scratch.Block, scratch.Pal);
+                if (lw == 1 && lh == 1)
+                    break;
+                HalfSize(level, lw, lh, other, out lw, out lh);
+                byte[] t = level; level = other; other = t;
             }
         }
 
-        private static byte[] HalfSize(byte[] src, int w, int h, out int nw, out int nh)
+        /// <summary>
+        /// Per-thread buffers, reused from job to job: Unity's garbage collector stops every thread
+        /// and scans the whole game heap, so the workers allocate as little as they can.
+        /// </summary>
+        private sealed class Scratch
+        {
+            public readonly float[] Lut = new float[256 * 3];
+            public readonly int[] Block = new int[48];
+            public readonly int[] Pal = new int[6];
+            private byte[] _level = new byte[0], _other = new byte[0];
+
+            public byte[] Level(int n) => _level.Length >= n ? _level : _level = new byte[n];
+            public byte[] Other(int n) => _other.Length >= n ? _other : _other = new byte[n];
+        }
+
+        /// <summary>Fibre brightness for a noise value: value / 255 + 0.5.</summary>
+        private static readonly float[] Fibre = Enumerable.Range(0, 256).Select(v => v / 255f + 0.5f).ToArray();
+
+        private static void HalfSize(byte[] src, int w, int h, byte[] dst, out int nw, out int nh)
         {
             nw = Math.Max(1, w / 2);
             nh = Math.Max(1, h / 2);
-            var dst = new byte[nw * nh * 3];
             for (int y = 0; y < nh; y++)
             {
                 int y0 = Math.Min(y * 2, h - 1), y1 = Math.Min(y * 2 + 1, h - 1);
@@ -252,7 +279,6 @@ namespace Carpets
                                                             src[(y1 * w + x0) * 3 + c] + src[(y1 * w + x1) * 3 + c] + 2) >> 2);
                 }
             }
-            return dst;
         }
 
         private static byte[] NoiseOf(string pattern)

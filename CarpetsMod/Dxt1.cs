@@ -6,17 +6,20 @@ namespace Carpets
     /// A small thread-safe DXT1 (BC1) encoder, so textures can be compressed on worker threads
     /// (Unity's Texture2D.Compress only runs on the main thread). Per 4 x 4 block: the endpoints
     /// are the extreme pixels along the colours' principal axis (as in stb_dxt), each pixel takes
-    /// the nearest of the four palette colours. Carpet blocks mostly hold one or two colours with
+    /// the palette colour nearest its projection onto the endpoint line. Carpet blocks mostly hold one or two colours with
     /// brightness noise, which this fits well.
     /// </summary>
     internal static class Dxt1
     {
-        /// <summary>RGB24 pixels (rows bottom-up, as Unity stores them) to DXT1 blocks.</summary>
-        public static byte[] Encode(byte[] rgb, int w, int h)
+        /// <summary>Bytes of DXT1 data for a w x h image.</summary>
+        public static int Size(int w, int h) => (w + 3) / 4 * ((h + 3) / 4) * 8;
+
+        /// <summary>RGB24 pixels to DXT1 blocks in <paramref name="output"/> from <paramref name="offset"/>;
+        /// returns the bytes written. <paramref name="block"/> (48) and <paramref name="pal"/> (6) are
+        /// scratch, passed in so the encoder doesn't allocate.</summary>
+        public static int Encode(byte[] rgb, int w, int h, byte[] output, int offset, int[] block, int[] pal)
         {
             int bw = (w + 3) / 4, bh = (h + 3) / 4;
-            var output = new byte[bw * bh * 8];
-            var block = new int[48];
             for (int by = 0; by < bh; by++)
             {
                 for (int bx = 0; bx < bw; bx++)
@@ -29,13 +32,13 @@ namespace Carpets
                         block[i * 3 + 1] = rgb[p + 1];
                         block[i * 3 + 2] = rgb[p + 2];
                     }
-                    EncodeBlock(block, output, (by * bw + bx) * 8);
+                    EncodeBlock(block, pal, output, offset + (by * bw + bx) * 8);
                 }
             }
-            return output;
+            return bw * bh * 8;
         }
 
-        private static void EncodeBlock(int[] px, byte[] output, int at)
+        private static void EncodeBlock(int[] px, int[] pal, byte[] output, int at)
         {
             // Mean and covariance.
             float mr = 0, mg = 0, mb = 0;
@@ -56,7 +59,7 @@ namespace Carpets
 
             // Principal axis by power iteration, starting from the luminance direction.
             float ar = 0.30f, ag = 0.59f, ab = 0.11f;
-            for (int it = 0; it < 6; it++)
+            for (int it = 0; it < 4; it++)
             {
                 float nr = rr * ar + rg * ag + rb * ab;
                 float ng = rg * ar + gg * ag + gb * ab;
@@ -86,24 +89,17 @@ namespace Carpets
             uint indices = 0;
             if (c0 != c1)                               // c0 > c1: four-colour mode
             {
-                var pal = new int[12];
+                // The four palette colours lie on the line c1 -> c0 at 0, 1/3, 2/3, 1; project each
+                // pixel onto it and round to the nearest (as stb_dxt does).
                 From565(c0, pal, 0);
                 From565(c1, pal, 3);
-                for (int c = 0; c < 3; c++)
-                {
-                    pal[6 + c] = (2 * pal[c] + pal[3 + c] + 1) / 3;
-                    pal[9 + c] = (pal[c] + 2 * pal[3 + c] + 1) / 3;
-                }
+                int dr = pal[0] - pal[3], dg = pal[1] - pal[4], db = pal[2] - pal[5];
+                int len = dr * dr + dg * dg + db * db;
                 for (int i = 0; i < 16; i++)
                 {
-                    int best = 0, bestErr = int.MaxValue;
-                    for (int k = 0; k < 4; k++)
-                    {
-                        int dr = px[i * 3] - pal[k * 3], dg = px[i * 3 + 1] - pal[k * 3 + 1], db = px[i * 3 + 2] - pal[k * 3 + 2];
-                        int err = dr * dr + dg * dg + db * db;
-                        if (err < bestErr) { bestErr = err; best = k; }
-                    }
-                    indices |= (uint)best << (i * 2);
+                    int t6 = 6 * ((px[i * 3] - pal[3]) * dr + (px[i * 3 + 1] - pal[4]) * dg + (px[i * 3 + 2] - pal[5]) * db);
+                    uint index = t6 < len ? 1u : t6 < 3 * len ? 3u : t6 < 5 * len ? 2u : 0u;
+                    indices |= index << (i * 2);
                 }
             }
             output[at] = (byte)c0;
