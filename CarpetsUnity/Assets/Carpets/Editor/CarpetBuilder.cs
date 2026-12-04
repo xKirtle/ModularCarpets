@@ -145,7 +145,7 @@ namespace Carpets.Editor
                 mat = new Material(Shader.Find("Standard"));
                 AssetDatabase.CreateAsset(mat, path);
             }
-            // Editor-only look of the prefabs: any design's straight texture (the mod swaps it).
+            // Editor-only look of the prefabs: any pattern's straight mask (the mod paints its own).
             string straight = AssetDatabase.FindAssets("t:Texture2D __straight", new[] { Root + "/Textures" })
                 .Select(AssetDatabase.GUIDToAssetPath).OrderBy(p => p).FirstOrDefault();
             mat.mainTexture = straight == null ? null : AssetDatabase.LoadAssetAtPath<Texture2D>(straight);
@@ -190,14 +190,30 @@ namespace Carpets.Editor
         {
             if (!assetPath.StartsWith("Assets/Carpets/Textures/", StringComparison.Ordinal))
                 return;
+            // Colour-role masks (and fibre noise): the mod reads their bytes and paints them at
+            // runtime, so they must arrive exactly as written: one channel, linear, uncompressed,
+            // readable, no mipmaps or filtering.
             var importer = (TextureImporter)assetImporter;
-            bool normal = Path.GetFileNameWithoutExtension(assetPath).EndsWith("_normal", StringComparison.Ordinal);
-            importer.textureType = normal ? TextureImporterType.NormalMap : TextureImporterType.Default;
-            importer.wrapModeU = TextureWrapMode.Clamp;    // side borders stay at the edges
-            importer.wrapModeV = TextureWrapMode.Repeat;   // stair runners repeat the tile 1.5x
-            importer.mipmapEnabled = true;
-            importer.anisoLevel = 4;
-            importer.textureCompression = TextureImporterCompression.CompressedHQ;
+            importer.textureType = TextureImporterType.SingleChannel;
+            importer.sRGBTexture = false;
+            importer.isReadable = true;
+            importer.mipmapEnabled = false;
+            importer.filterMode = FilterMode.Point;
+            importer.wrapMode = TextureWrapMode.Repeat;
+            importer.npotScale = TextureImporterNPOTScale.None;
+            importer.textureCompression = TextureImporterCompression.Uncompressed;
+            var settings = importer.GetDefaultPlatformTextureSettings();
+            settings.format = TextureImporterFormat.R8;
+            settings.textureCompression = TextureImporterCompression.Uncompressed;
+            importer.SetPlatformTextureSettings(settings);
+            var standalone = importer.GetPlatformTextureSettings("Standalone");
+            standalone.overridden = true;
+            standalone.format = TextureImporterFormat.R8;
+            importer.SetPlatformTextureSettings(standalone);
+            var channel = new TextureImporterSettings();
+            importer.ReadTextureSettings(channel);
+            channel.singleChannelComponent = TextureImporterSingleChannelComponent.Red;
+            importer.SetTextureSettings(channel);
         }
     }
 }

@@ -39,6 +39,7 @@
     <Reference Include="UnityEngine.AssetBundleModule"><HintPath>$(ManagedDir)\UnityEngine.AssetBundleModule.dll</HintPath><Private>False</Private></Reference>
     <Reference Include="UnityEngine.ImageConversionModule"><HintPath>$(ManagedDir)\UnityEngine.ImageConversionModule.dll</HintPath><Private>False</Private></Reference>
     <Reference Include="assembly_valheim"><HintPath>$(ManagedDir)\assembly_valheim.dll</HintPath><Private>False</Private></Reference>
+    <Reference Include="assembly_utils"><HintPath>$(ManagedDir)\assembly_utils.dll</HintPath><Private>False</Private></Reference>
     <Reference Include="BepInEx"><HintPath>$(BepInExDir)\core\BepInEx.dll</HintPath><Private>False</Private></Reference>
     <Reference Include="0Harmony"><HintPath>$(BepInExDir)\core\0Harmony.dll</HintPath><Private>False</Private></Reference>
     <Reference Include="Jotunn"><HintPath>$(BepInExDir)\plugins\ValheimModding-Jotunn\Jotunn.dll</HintPath><Private>False</Private></Reference>
@@ -46,12 +47,17 @@
 
   <ItemGroup>
     <Compile Include="CarpetsPlugin.cs" />
+    <Compile Include="CarpetColour.cs" />
+    <Compile Include="CarpetPainter.cs" />
     <Compile Include="StairSnapPatch.cs" />
   </ItemGroup>
 
   <ItemGroup>
     <EmbeddedResource Include="$(BundleFile)">
       <LogicalName>carpets</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\designs\palettes.txt">
+      <LogicalName>palettes.txt</LogicalName>
     </EmbeddedResource>
   </ItemGroup>
 

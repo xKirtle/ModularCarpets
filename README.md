@@ -34,7 +34,8 @@ The "Carpets Test" profile holds only BepInEx and Jötunn. In r2modman, select i
 
 ## Pieces
 
-Every design gets all of these in the hammer's **Carpets** tab:
+Every pattern (jute, twill, tartan, crosses, kilim, jarl) gets all of these in the hammer's
+**Carpets** tab:
 
 | Piece | Mesh | Ribbon (border) |
 |---|---|---|
@@ -60,44 +61,55 @@ be mirrored by rotating, so their edge comes in a left and a right version.
 The reducer has snap points every metre along its long edges, so carpets attach centred or flush
 with either side.
 
-## Adding a design
+## Colours
 
-Create `designs/<design>/` with two images and run `.\build.ps1`:
+Colour is chosen while building, not per piece: with a carpet selected in the hammer, press
+**G** (configurable) to cycle through the colours you have unlocked. The ghost, the piece's
+description and its recipe follow the choice. A placed carpet keeps its colour in the world save,
+synced to every player.
+
+Each colour belongs to a crafting material, in progression order (`designs/palettes.txt`):
+leather, deer hide, troll hide, Bjørn hide, wolf pelt, linen, red jute, carapace, blue jute and
+asksvin hide. Leather is always available; the others unlock once you have picked up their
+material, and add a little of it to the recipe (1 for 2×2 pieces, 2 for the reducer and stair
+runners), which deconstructing refunds. With the no-cost cheat every colour is available.
+
+The ground colours are sampled from the materials' own game textures; each palette fills four
+roles: `ground`, `deep` (hems, bands), `motif` and `accent`. A new colour is one line in
+`palettes.txt`.
+
+## Adding a pattern
+
+Patterns are colour-role masks, not pictures: the mod paints them in the chosen colour at runtime
+(`CarpetsMod/CarpetPainter.cs`), so the bundle holds each pattern once rather than once per colour.
+`designs/make_designs.py` paints them procedurally; a new pattern is a function there. Run it, then
+`.\build.ps1`:
+
+```powershell
+& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --factory-startup --python designs/make_designs.py
+```
+
+Each `designs/<pattern>/` holds greyscale masks (value = code / 255, code = role × 64 + shade,
+where shade 32 is the palette colour as is) and a fibre texture:
 
 - `field.png`: the tileable middle pattern at 256 px per metre. Its size must divide 256 px, so the
   pattern repeats every 1 m, ½ m or ¼ m; that keeps stairs and floors aligned. Pieces rotate
   around a corner of the image, so the pattern must look the same mirrored and turned 90° about
   that corner (motifs centred on the corners or the middle of the image work).
 - `border.png`: the ribbon's cross-section. Column 0 is the carpet's outer edge; the width is the
-  ribbon width (48 px ≈ 19 cm). The height must be 256 px (repeats every 1 m), and it must read the
-  same top-to-bottom as bottom-to-top, since pieces can be laid either way round. Keep the last
-  columns the field's background colour so the ribbon blends in.
+  ribbon width. The height must be 256 px (repeats every 1 m), and it must read the same
+  top-to-bottom as bottom-to-top, since pieces can be laid either way round. Keep the last
+  columns ground so the ribbon blends in.
+- `noise.png`: 256 × 256 fibre brightness (value / 255 + 0.5), symmetric like the field.
 
-The build warns when a design breaks either symmetry rule. It also writes
-`carpets/preview_designs.png`, a top-down swatch of every design as a room rug and a runner.
+The build warns when a pattern breaks either symmetry rule. It also writes
+`carpets/preview_designs.png`: every pattern (rows) in every colour (columns) as a room rug.
 
-`designs/make_designs.py` paints the designs procedurally as a motif plus a palette. The palettes
-are matched to colours sampled from Valheim's own materials (listed at the top of the script):
-
-| Design | Motif | Suits |
-|---|---|---|
-| red_jute, blue_jute | plain jute weave, striped hem | wood, core wood; matches the vanilla jute carpets |
-| jarl | rosettes + ring chain, gold on plum-black | black marble, darkwood, ashwood |
-| crimson_jarl, azure_jarl | the same on red / blue jute grounds | black marble, stone, wood |
-| grausten | the same in roof terracotta on bone | grausten, stone |
-
-The build doesn't run it; run it only to regenerate those designs, and replace any of them with
-hand-painted images whenever you like:
-
-```powershell
-& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --factory-startup --python designs/make_designs.py
-```
-
-`carpets/make_carpets.py` composes one texture per piece kind (`carpet_<design>__<kind>.png`).
+`carpets/make_carpets.py` composes one mask per piece kind (`carpet_<pattern>__<kind>.png`).
 Each kind is described by the outline of the whole carpet around the tile (`KINDS`), and the
 ribbon is drawn within ribbon width of that outline: mitred where it closes, wrapped where it
-turns inward. A new piece shape is a new outline entry plus a line in the mod's `Variants` table. The previews it renders
-(`carpets/preview_*.png`) show a sample layout of every piece.
+turns inward. A new piece shape is a new outline entry plus a line in the mod's `Variants` table.
+The 3D previews it renders (`carpets/preview_*.png`) show a sample layout of every piece.
 
 ## Legal
 

@@ -7,12 +7,15 @@ Meshes (exported as FBX for Unity):
   * Carpet_Stair       runner for stone / grausten / black marble stairs (2 m wide); wider
                        staircases combine the edge / fill variants, one per stair
 
-Textures: every design in designs/<name>/ provides
+Textures: every pattern in designs/<name>/ provides colour-role masks (encoding: see
+designs/make_designs.py), which the mod paints in the player's chosen colour at runtime:
   * field.png    tileable middle pattern; its size sets the repeat (PX_PER_M px = 1 m),
                  which must divide 1 m so stairs and floors line up
   * border.png   the ribbon's cross-section: column 0 is the carpet's outer edge, the image
                  width is the border width, and the height must be PX_PER_M (repeats every 1 m)
-and gets one composed texture per piece kind: carpet_<design>__<kind>.png.
+  * noise.png    1 m fibre texture (brightness)
+and gets one composed mask per piece kind: carpet_<pattern>__<kind>.png, plus
+carpet_<pattern>__noise.png. Colours come from designs/palettes.txt.
 
 Run (no separate Python install needed; Blender bundles its own):
     blender --background --factory-startup --python make_carpets.py
@@ -42,7 +45,8 @@ PX_PER_M = 256       # texture density of composed piece textures
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 DESIGNS = os.path.join(REPO, "designs")
-PREVIEW_DESIGN = "jarl"   # design shown in the 3D previews (falls back to the first one)
+PREVIEW_DESIGN = "jarl"      # pattern shown in the 3D previews (falls back to the first one)
+PREVIEW_PALETTE = "redjute"  # ...in this colour (palettes.txt id)
 
 # Each piece kind is described by the outline of the whole carpet around it, in tile space:
 # the tile's own closed edges plus the edges of carpet that continues beyond it. The ribbon is
@@ -311,89 +315,126 @@ def compose(field, border, kind):
     return out
 
 
-def check_symmetry(design, field, border):
-    """Warn about designs that show seams once pieces are rotated.
+def to_code(arr):
+    """Mask image (greyscale, value = code / 255) -> int codes."""
+    return np.round(arr[..., 0] * 255).astype(np.int32)
+
+
+def check_symmetry(pattern, field, border):
+    """Warn about patterns that show seams once pieces are rotated.
 
     Pieces are rotated in 90-degree steps around the tile centre, which lies on a field repeat
     boundary, so the field must look the same mirrored and turned by 90 degrees. Straight pieces
     can also be laid either way round, so the border must read the same in both directions
-    along its length. Small differences (wool noise) are ignored.
+    along its length. Masks have no noise, so this compares codes directly.
     """
-    def smooth(a, both):   # 4 px averages drop fibre noise (borders: along the length only)
-        h, w = a.shape[:2]
-        a = a[..., :3].reshape(h // 4, 4, w, 3).mean(axis=1)
-        return a.reshape(h // 4, w // 4, 4, 3).mean(axis=2) if both else a
-
-    def differs(a, b, both=True):
-        return np.mean(np.max(np.abs(smooth(a, both) - smooth(b, both)), axis=-1) > 0.2) > 0.005
+    def differs(a, b):
+        return np.mean(a != b) > 0.01
     problems = []
     if differs(field, field[:, ::-1]) or differs(field, field[::-1]):
         problems.append("field.png is not mirror-symmetric")
-    if field.shape[0] == field.shape[1] and differs(field, field.transpose(1, 0, 2)):
+    if field.shape[0] == field.shape[1] and differs(field, field.T):
         problems.append("field.png changes when turned 90 degrees")
-    if differs(border, border[::-1], both=False):
+    if differs(border, border[::-1]):
         problems.append("border.png is not symmetric along its length")
     for p in problems:
-        print(f"[carpets] WARNING design '{design}': {p}; rotated pieces will show seams")
+        print(f"[carpets] WARNING pattern '{pattern}': {p}; rotated pieces will show seams")
+
+
+def load_palettes():
+    """designs/palettes.txt -> [(id, item, label, [ground, deep, motif, accent] as sRGB floats)]."""
+    out = []
+    with open(os.path.join(DESIGNS, "palettes.txt"), encoding="utf-8") as fh:
+        for line in fh:
+            t = line.split("#", 1)[0].split()
+            if not t:
+                continue
+            cols = [np.array([int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)], np.float32) for h in t[-4:]]
+            out.append((t[0], t[1], " ".join(t[2:-4]), cols))
+    return out
+
+
+def colourise(code, noise, colours):
+    """Paint a mask in a palette, exactly like the mod does at runtime (CarpetPainter.cs)."""
+    role, shade = code // 64, (code % 64) / 32.0
+    h, w = code.shape
+    fibre = noise[np.arange(h)[:, None] % noise.shape[0], np.arange(w)[None, :] % noise.shape[1]]
+    rgb = np.stack(colours)[role] * (shade * fibre)[..., None]
+    out = np.ones((h, w, 4), np.float32)
+    out[..., :3] = np.clip(rgb, 0.0, 1.0)
+    return out
 
 
 def build_textures(out):
-    """Returns {kind: blender image} of the first design for previews."""
+    """Writes the mask textures; returns {kind: blender image} of a coloured preview pattern."""
     tex_dir = os.path.join(out, "export", "textures")
-    os.makedirs(tex_dir, exist_ok=True)
-    for old in os.listdir(tex_dir):                  # drop kinds/designs that no longer exist
-        if old.endswith(".png"):
-            os.remove(os.path.join(tex_dir, old))
+    prev_dir = os.path.join(out, "export", "preview")
+    for d in (tex_dir, prev_dir):
+        os.makedirs(d, exist_ok=True)
+        for old in os.listdir(d):                    # drop kinds/patterns that no longer exist
+            if old.endswith(".png"):
+                os.remove(os.path.join(d, old))
+    palettes = load_palettes()
+    preview_colours = next((p[3] for p in palettes if p[0] == PREVIEW_PALETTE), palettes[0][3])
     preview, sheet = {}, {}
-    for design in sorted(os.listdir(DESIGNS)):
-        src = os.path.join(DESIGNS, design)
+    for pattern in sorted(os.listdir(DESIGNS)):
+        src = os.path.join(DESIGNS, pattern)
         if not os.path.isdir(src):
             continue
         field, border = load_rgba(os.path.join(src, "field.png")), load_rgba(os.path.join(src, "border.png"))
+        noise = load_rgba(os.path.join(src, "noise.png"))
         if border.shape[0] != PX_PER_M:
-            raise ValueError(f"{design}/border.png must be {PX_PER_M} px tall (1 m repeat)")
+            raise ValueError(f"{pattern}/border.png must be {PX_PER_M} px tall (1 m repeat)")
         if (PX_PER_M % field.shape[0]) or (PX_PER_M % field.shape[1]):
-            raise ValueError(f"{design}/field.png size must divide {PX_PER_M} px (repeat must divide 1 m)")
-        check_symmetry(design, field, border)
+            raise ValueError(f"{pattern}/field.png size must divide {PX_PER_M} px (repeat must divide 1 m)")
+        if noise.shape[:2] != (PX_PER_M, PX_PER_M):
+            raise ValueError(f"{pattern}/noise.png must be {PX_PER_M} x {PX_PER_M} px")
+        check_symmetry(pattern, to_code(field), to_code(border))
+        save_rgba(noise, os.path.join(tex_dir, f"carpet_{pattern}__noise.png"))
+        fibre = noise[..., 0] + 0.5
         composed = {}
         for kind in KINDS:
-            composed[kind] = compose(field, border, kind)
-            img = save_rgba(composed[kind], os.path.join(tex_dir, f"carpet_{design}__{kind}.png"))
-            if design == PREVIEW_DESIGN or kind not in preview:
-                preview[kind] = img
-        sheet[design] = composed
-        print(f"[carpets] design '{design}': {len(KINDS)} textures")
+            mask = compose(field, border, kind)
+            save_rgba(mask, os.path.join(tex_dir, f"carpet_{pattern}__{kind}.png"))
+            composed[kind] = to_code(mask)
+            if pattern == PREVIEW_DESIGN or kind not in preview:
+                preview[kind] = save_rgba(colourise(composed[kind], fibre, preview_colours),
+                                          os.path.join(prev_dir, f"{pattern}__{kind}.png"))
+        sheet[pattern] = (composed, fibre)
+        print(f"[carpets] pattern '{pattern}': {len(KINDS)} masks")
     if not sheet:
-        raise RuntimeError(f"no designs in {DESIGNS}: run designs/make_designs.py or add one")
-    design_sheet(sheet, os.path.join(out, "preview_designs.png"))
+        raise RuntimeError(f"no patterns in {DESIGNS}: run designs/make_designs.py or add one")
+    design_sheet(sheet, palettes, os.path.join(out, "preview_designs.png"))
     return preview
 
 
-# Swatch layout per design, in 2 m tiles (gx east, gy north): a 3 x 3 room rug from the modular
-# pieces, and a runner with an end, a corner and a straight. k = quarter turns clockwise.
+# Swatch per pattern and palette, in 2 m tiles (gx east, gy north): a 3 x 3 room rug from the
+# modular pieces. k = quarter turns clockwise.
 SHEET_TILES = {
     (0, 2): ("outer_corner", 0), (1, 2): ("edge", 1), (2, 2): ("outer_corner", 1),
     (0, 1): ("edge", 0), (1, 1): ("fill", 0), (2, 1): ("edge", 2),
     (0, 0): ("outer_corner", 3), (1, 0): ("edge", 3), (2, 0): ("outer_corner", 2),
-    (4, 0): ("end", 2), (4, 1): ("straight", 0), (4, 2): ("corner", 0),
-    (5, 2): ("straight", 1), (6, 2): ("end", 1),
 }
 
 
-def design_sheet(sheet, path, px_per_m=64):
-    """Top-down swatch of every design (one band each, alphabetical from the top)."""
+def design_sheet(sheet, palettes, path, px_per_m=32):
+    """Top-down swatch grid: one row per pattern (alphabetical from the top), one column per
+    palette (palettes.txt order from the left)."""
     s = PX_PER_M // px_per_m
     t, gap = 2 * px_per_m, px_per_m // 2
-    band = 3 * t
+    cell_px = 3 * t
     names = sorted(sheet)
-    img = np.full((len(names) * (band + gap) + gap, 7 * t + 2 * gap, 4), 0.35, np.float32)
+    img = np.full((len(names) * (cell_px + gap) + gap, len(palettes) * (cell_px + gap) + gap, 4), 0.35, np.float32)
     img[..., 3] = 1.0
     for i, name in enumerate(names):
-        y0 = gap + (len(names) - 1 - i) * (band + gap)      # row 0 is the bottom of the image
-        for (gx, gy), (kind, k) in SHEET_TILES.items():
-            a = sheet[name][kind]
-            small = a.reshape(a.shape[0] // s, s, a.shape[1] // s, s, 4).mean(axis=(1, 3))
-            img[y0 + gy * t:y0 + (gy + 1) * t, gap + gx * t:gap + (gx + 1) * t] = np.rot90(small, k)
+        composed, fibre = sheet[name]
+        y0 = gap + (len(names) - 1 - i) * (cell_px + gap)   # row 0 is the bottom of the image
+        for j, (_, _, _, colours) in enumerate(palettes):
+            x0 = gap + j * (cell_px + gap)
+            for (gx, gy), (kind, k) in SHEET_TILES.items():
+                a = colourise(composed[kind], fibre, colours)
+                small = a.reshape(a.shape[0] // s, s, a.shape[1] // s, s, 4).mean(axis=(1, 3))
+                img[y0 + gy * t:y0 + (gy + 1) * t, x0 + gx * t:x0 + (gx + 1) * t] = np.rot90(small, k)
     save_rgba(img, path)
 
 

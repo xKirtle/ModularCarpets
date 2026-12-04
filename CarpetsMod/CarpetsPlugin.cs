@@ -1,8 +1,8 @@
-using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
 using BepInEx;
+using BepInEx.Configuration;
 using HarmonyLib;
 using Jotunn.Configs;
 using Jotunn.Entities;
@@ -13,14 +13,15 @@ using UnityEngine;
 namespace Carpets
 {
     /// <summary>
-    /// Adds modular carpet pieces to the hammer.
+    /// Adds modular carpet pieces to the hammer: every pattern comes as the full set of piece
+    /// kinds, and the player picks the colour while building (a key cycles through the colours of
+    /// the crafting materials they have found; see designs/palettes.txt).
     ///
-    /// The embedded AssetBundle holds one prefab per mesh (2x2 / 4x2 floor, stair runner)
-    /// and, per design, one composed texture per piece kind: "carpet_&lt;design&gt;__&lt;kind&gt;".
-    /// Each <see cref="Variant"/> pairs a mesh with a kind; every design gets every variant whose
-    /// texture exists. A piece is made by cloning the vanilla straw rug and swapping in our model,
-    /// collider and snap points, so health, comfort, burning, sounds and effects behave exactly
-    /// like a vanilla rug. Pieces go to their own "Carpets" hammer tab.
+    /// The embedded AssetBundle holds one prefab per mesh (2x2 / 4x2 floor, stair runner) and,
+    /// per pattern, one colour-role mask per piece kind; <see cref="CarpetPainter"/> paints them.
+    /// A piece is made by cloning the vanilla straw rug and swapping in our model, collider and
+    /// snap points, so health, comfort, burning, sounds and effects behave exactly like a vanilla
+    /// rug. Pieces go to their own "Carpets" hammer tab.
     /// </summary>
     [BepInPlugin(PluginGuid, PluginName, PluginVersion)]
     [BepInDependency(Jotunn.Main.ModGuid)]
@@ -29,20 +30,20 @@ namespace Carpets
     {
         public const string PluginGuid = "modularcarpets.valheim";
         public const string PluginName = "Modular Carpets";
-        public const string PluginVersion = "0.5.0";
+        public const string PluginVersion = "0.6.0";
 
         private const string BundleResource = "carpets";
+        private const string PalettesResource = "palettes.txt";
         private const string TemplatePrefab = "rug_straw";
-        private const string TexturePrefix = "carpet_";
-        private const string KindSeparator = "__";
         private const string Category = "Carpets";
+        private const string ColourButton = "ModularCarpets_Colour";
 
         private sealed class Variant
         {
             public readonly string Asset;    // mesh prefab in the bundle
-            public readonly string Kind;     // texture kind, see KINDS in make_carpets.py
+            public readonly string Kind;     // mask kind, see KINDS in make_carpets.py
             public readonly string Label;
-            public readonly int Scraps;      // placeholder recipe: leather scraps
+            public readonly int Scraps;      // base recipe: leather scraps
 
             public Variant(string asset, string kind, string label, int scraps)
             {
@@ -53,7 +54,7 @@ namespace Carpets
             }
         }
 
-        // Order = order in the hammer tab. Recipes are placeholders (could become config entries).
+        // Order = order in the hammer tab, per pattern.
         private static readonly Variant[] Variants =
         {
             new Variant("Carpet_Floor_2x2", "straight", "carpet", 4),
@@ -76,7 +77,12 @@ namespace Carpets
             new Variant("Carpet_Stair", "fill", "stair runner, fill", 6),
         };
 
+        // Patterns in hammer order; any others found in the bundle follow alphabetically.
+        private static readonly string[] PatternOrder = { "jute", "twill", "tartan", "crosses", "kilim", "jarl" };
+
         private AssetBundle _bundle;
+        private ConfigEntry<KeyboardShortcut> _colourKey;
+        private ButtonConfig _colourButton;
 
         private void Awake()
         {
@@ -86,6 +92,11 @@ namespace Carpets
                 Logger.LogError($"Embedded AssetBundle '{BundleResource}' not found");
                 return;
             }
+            _colourKey = Config.Bind("Controls", "Change carpet colour", new KeyboardShortcut(KeyCode.G),
+                "While placing a carpet: switch to the next colour you have unlocked.");
+            _colourButton = new ButtonConfig { Name = ColourButton, ShortcutConfig = _colourKey, ActiveInCustomGUI = false };
+            InputManager.Instance.AddButton(PluginGuid, _colourButton);
+
             PrefabManager.OnVanillaPrefabsAvailable += AddPieces;
             new Harmony(PluginGuid).PatchAll(typeof(CarpetsPlugin).Assembly);
         }
@@ -100,44 +111,31 @@ namespace Carpets
                 Logger.LogError($"Vanilla template '{TemplatePrefab}' not found");
                 return;
             }
-            Material baseMaterial = template.GetComponentInChildren<MeshRenderer>(true).sharedMaterial;
-            Texture2D flatNormal = CreateFlatNormalMap();
+            CarpetPainter.Init(_bundle.LoadAllAssets<Texture2D>(),
+                template.GetComponentInChildren<MeshRenderer>(true).sharedMaterial,
+                ReadEmbeddedText(PalettesResource));
 
-            // carpet_<design>__<kind>  ->  textures[design][kind]
-            var textures = _bundle.LoadAllAssets<Texture2D>()
-                .Where(t => t.name.StartsWith(TexturePrefix) && t.name.Contains(KindSeparator))
-                .GroupBy(t => t.name.Substring(TexturePrefix.Length, t.name.IndexOf(KindSeparator) - TexturePrefix.Length))
-                .ToDictionary(g => g.Key, g => g.ToDictionary(t => t.name.Substring(t.name.IndexOf(KindSeparator) + KindSeparator.Length)));
+            var patterns = CarpetPainter.Patterns
+                .OrderBy(p => System.Array.IndexOf(PatternOrder, p) < 0 ? int.MaxValue : System.Array.IndexOf(PatternOrder, p))
+                .ThenBy(p => p).ToList();
             int count = 0;
-
-            foreach (string design in textures.Keys.OrderBy(d => d))
+            foreach (string pattern in patterns)
             {
-                // One material per kind, keeping the vanilla rug shader (Custom/Rug) so lighting,
-                // wetness and fading match vanilla rugs.
-                var materials = new Dictionary<string, Material>();
-                foreach (var pair in textures[design])
-                {
-                    var material = new Material(baseMaterial) { name = $"{TexturePrefix}{design}{KindSeparator}{pair.Key}" };
-                    material.SetTexture("_MainTex", pair.Value);
-                    material.SetTexture("_BumpMap", flatNormal);
-                    materials[pair.Key] = material;
-                }
-
                 foreach (Variant variant in Variants)
                 {
-                    if (!materials.TryGetValue(variant.Kind, out Material material))
+                    if (!CarpetPainter.HasMask(pattern, variant.Kind))
                     {
-                        Logger.LogWarning($"Design '{design}' has no '{variant.Kind}' texture; skipping {variant.Label}");
+                        Logger.LogWarning($"Pattern '{pattern}' has no '{variant.Kind}' mask; skipping {variant.Label}");
                         continue;
                     }
-                    if (AddPiece(template, variant, design, material))
+                    if (AddPiece(template, variant, pattern))
                         count++;
                 }
             }
-            Logger.LogInfo($"Registered {count} carpet pieces from {textures.Count} design(s)");
+            Logger.LogInfo($"Registered {count} carpet pieces: {patterns.Count} pattern(s) in {CarpetPainter.Palettes.Count} colours");
         }
 
-        private bool AddPiece(GameObject template, Variant variant, string design, Material material)
+        private bool AddPiece(GameObject template, Variant variant, string pattern)
         {
             var source = _bundle.LoadAsset<GameObject>(variant.Asset);
             if (source == null)
@@ -147,8 +145,7 @@ namespace Carpets
             }
 
             // Prefab names are saved in worlds: renaming one makes placed pieces vanish.
-            string prefabName = $"{variant.Asset}_{variant.Kind}_{design}";
-            GameObject prefab = PrefabManager.Instance.CreateClonedPrefab(prefabName, template);
+            GameObject prefab = PrefabManager.Instance.CreateClonedPrefab($"{variant.Asset}_{variant.Kind}_{pattern}", template);
 
             // Replace the straw rug's model and collider with ours.
             foreach (Transform child in prefab.transform.Cast<Transform>().ToList())
@@ -160,17 +157,22 @@ namespace Carpets
             }
 
             var renderer = prefab.transform.Find("model").GetComponent<MeshRenderer>();
-            renderer.sharedMaterial = material;
+            renderer.sharedMaterial = CarpetPainter.Get(pattern, variant.Kind, 0);
 
             // The vanilla rug's LODGroup pointed at the renderer we just removed.
             LODGroup lod = prefab.GetComponent<LODGroup>();
             if (lod != null)
                 lod.SetLODs(new[] { new LOD(0.02f, new Renderer[] { renderer }) });
 
+            var colour = prefab.AddComponent<CarpetColour>();
+            colour.Pattern = pattern;
+            colour.Kind = variant.Kind;
+            colour.Scraps = variant.Scraps;
+
             var config = new PieceConfig
             {
-                Name = $"{Title(design)} {variant.Label}",
-                Description = $"A {design.Replace('_', ' ')} {variant.Label}.",
+                Name = $"{Title(pattern)} {variant.Label}",
+                Description = Describe(pattern, variant.Label, 0),
                 PieceTable = "Hammer",
                 Category = Category,
                 CraftingStation = "piece_workbench",
@@ -184,9 +186,67 @@ namespace Carpets
             return true;
         }
 
+        private string Describe(string pattern, string label, int colour) =>
+            $"A {pattern.Replace('_', ' ')} {label}.\nColour: {CarpetPainter.Palettes[colour].Label} " +
+            $"(<color=yellow>{_colourKey.Value}</color> to change)";
+
+        // While building: the colour key, and keeping the selected piece (its recipe and
+        // description, which the hammer shows and charges) and the ghost in the chosen colour.
+        private void Update()
+        {
+            Player player = Player.m_localPlayer;
+            if (player == null || !player.InPlaceMode() || CarpetPainter.Palettes.Count == 0)
+                return;
+            Piece selected = player.GetSelectedPiece();
+            CarpetColour prefab = selected != null ? selected.GetComponent<CarpetColour>() : null;
+            if (prefab == null)
+                return;
+
+            if (!CarpetColour.Unlocked(player, CarpetColour.Selected))
+                CarpetColour.Selected = 0;      // e.g. another character or world
+            bool typing = (Chat.instance != null && Chat.instance.HasFocus()) || Console.IsVisible() || Menu.IsVisible();
+            if (!typing && ZInput.GetButtonDown(ColourButton))
+            {
+                CarpetColour.Selected = NextUnlocked(player, CarpetColour.Selected);
+                Palette palette = CarpetPainter.Palettes[CarpetColour.Selected];
+                MessageHud.instance?.ShowMessage(MessageHud.MessageType.Center, $"Carpet colour: {palette.Label}");
+            }
+
+            if (prefab.Applied != CarpetColour.Selected)
+            {
+                prefab.Apply(CarpetColour.Selected);
+                Variant variant = Variants.FirstOrDefault(v => v.Kind == prefab.Kind && selected.name.StartsWith(v.Asset + "_"));
+                selected.m_description = Describe(prefab.Pattern, variant?.Label ?? "carpet", CarpetColour.Selected);
+            }
+            CarpetColour ghost = StairSnapPatch.Ghost(player)?.GetComponent<CarpetColour>();
+            if (ghost != null && ghost.Applied != CarpetColour.Selected)
+                ghost.Apply(CarpetColour.Selected);
+        }
+
+        private static int NextUnlocked(Player player, int current)
+        {
+            int n = CarpetPainter.Palettes.Count;
+            for (int step = 1; step <= n; step++)
+            {
+                int next = (current + step) % n;
+                if (CarpetColour.Unlocked(player, next))
+                    return next;
+            }
+            return 0;
+        }
+
         // Load from a byte copy, not from the resource stream: a chunk-compressed bundle reads its
         // stream lazily, and a stream that is already closed crashed Unity (bogus allocation size).
         private static AssetBundle LoadEmbeddedBundle(string resourceName)
+        {
+            byte[] bytes = ReadEmbedded(resourceName);
+            return bytes == null ? null : AssetBundle.LoadFromMemory(bytes);
+        }
+
+        private static string ReadEmbeddedText(string resourceName) =>
+            System.Text.Encoding.UTF8.GetString(ReadEmbedded(resourceName) ?? new byte[0]);
+
+        private static byte[] ReadEmbedded(string resourceName)
         {
             using (Stream stream = typeof(CarpetsPlugin).Assembly.GetManifestResourceStream(resourceName))
             {
@@ -201,19 +261,11 @@ namespace Carpets
                         break;
                     read += n;
                 }
-                return AssetBundle.LoadFromMemory(bytes);
+                return bytes;
             }
         }
 
-        private static string Title(string design) =>
-            CultureInfo.InvariantCulture.TextInfo.ToTitleCase(design.Replace('_', ' '));
-
-        private static Texture2D CreateFlatNormalMap()
-        {
-            var tex = new Texture2D(4, 4, TextureFormat.RGBA32, false, true) { name = "carpet_flat_normal" };
-            tex.SetPixels(Enumerable.Repeat(new Color(0.5f, 0.5f, 1f, 1f), 16).ToArray());
-            tex.Apply(false, true);
-            return tex;
-        }
+        private static string Title(string pattern) =>
+            CultureInfo.InvariantCulture.TextInfo.ToTitleCase(pattern.Replace('_', ' '));
     }
 }
