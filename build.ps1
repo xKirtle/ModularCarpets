@@ -6,11 +6,18 @@
   .\build.ps1                  # everything
   .\build.ps1 -SkipBlender     # textures/prefab changes only
   .\build.ps1 -Deploy          # also copy the DLL into the "Carpets Test" r2modman profile
+  .\build.ps1 -Package -RepoUrl https://github.com/<owner>/<repo>
+                               # also write the Thunderstore zip to dist/
 #>
 param(
     [switch]$SkipBlender,
     [switch]$SkipUnity,
     [switch]$Deploy,
+    [switch]$Package,
+    # GitHub repository: the package's website, and where the store page's images are served from
+    # (raw files of branch $Branch, so the README's images must be pushed there).
+    [string]$RepoUrl,
+    [string]$Branch   = 'main',
     [string]$Blender  = "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe",
     [string]$Unity    = "C:\Program Files\Unity\Hub\Editor\6000.0.85f2\Editor\Unity.exe",
     [string]$MSBuild  = "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe",
@@ -21,6 +28,9 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
+if ($Package -and $RepoUrl -notmatch '^https://github\.com/[^/]+/[^/]+$') {
+    throw "-Package needs -RepoUrl https://github.com/<owner>/<repo> (got '$RepoUrl')"
+}
 $unityProject = Join-Path $root 'CarpetsUnity'
 $logDir = Join-Path $root 'CarpetsUnity\Logs'
 
@@ -80,4 +90,45 @@ if ($Deploy) {
     New-Item -ItemType Directory -Force $target | Out-Null
     Copy-Item $dll $target -Force
     Write-Host "Deployed to $target" -ForegroundColor Green
+}
+
+if ($Package) {
+    # Thunderstore package: manifest.json, icon.png, README.md, CHANGELOG.md at the root, the DLL
+    # under plugins/. The version comes from the plugin, so the two can't drift apart.
+    $plugin = Get-Content (Join-Path $root 'CarpetsMod\CarpetsPlugin.cs') -Raw
+    if ($plugin -notmatch 'PluginVersion\s*=\s*"(\d+\.\d+\.\d+)"') { throw 'PluginVersion not found in CarpetsPlugin.cs' }
+    $version = $Matches[1]
+    $store = Join-Path $root 'thunderstore'
+    if ((Get-Content (Join-Path $store 'CHANGELOG.md') -Raw) -notmatch "(?m)^## $([regex]::Escape($version))\b") {
+        throw "thunderstore/CHANGELOG.md has no '## $version' entry"
+    }
+    $raw = $RepoUrl -replace '^https://github\.com/', 'https://raw.githubusercontent.com/'
+    $raw = "$raw/$Branch"
+    $fill = { param($text) $text.Replace('{{VERSION}}', $version).Replace('{{REPO}}', $RepoUrl).Replace('{{RAW}}', $raw) }
+
+    $stage = Join-Path $root 'dist\stage'
+    Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Force (Join-Path $stage 'plugins') | Out-Null
+    $utf8 = New-Object System.Text.UTF8Encoding $false
+    foreach ($name in 'manifest.json', 'README.md', 'CHANGELOG.md') {
+        $text = & $fill ([IO.File]::ReadAllText((Join-Path $store $name)))
+        [IO.File]::WriteAllText((Join-Path $stage $name), $text, $utf8)
+    }
+    $manifest = Get-Content (Join-Path $stage 'manifest.json') -Raw | ConvertFrom-Json
+    if ($manifest.description.Length -gt 250) { throw "manifest description is $($manifest.description.Length) characters (max 250)" }
+    Add-Type -AssemblyName System.Drawing
+    $img = [System.Drawing.Image]::FromFile((Join-Path $store 'icon.png'))
+    $size = "$($img.Width)x$($img.Height)"
+    $img.Dispose()
+    if ($size -ne '256x256') { throw "thunderstore/icon.png is $size (must be 256x256)" }
+    Copy-Item (Join-Path $store 'icon.png') $stage
+    Copy-Item $dll (Join-Path $stage 'plugins')
+
+    $zip = Join-Path $root "dist\ModularCarpets-$version.zip"
+    Remove-Item $zip -Force -ErrorAction SilentlyContinue
+    # .NET's zip writer uses '/' in entry paths (older Compress-Archive wrote '\', which breaks mod managers)
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip, [IO.Compression.CompressionLevel]::Optimal, $false)
+    Remove-Item $stage -Recurse -Force
+    Write-Host "Packaged $zip ($([math]::Round((Get-Item $zip).Length / 1KB)) KiB)" -ForegroundColor Green
 }

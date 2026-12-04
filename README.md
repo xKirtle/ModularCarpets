@@ -44,7 +44,8 @@ Every pattern comes in every colour below, shown as a room rug built from the mo
 | `carpets/make_carpets.py` | Blender script (run headless) that generates the meshes and composes the piece textures |
 | `CarpetsUnity/` | Unity 6000.0.85f2 project (Valheim 1.0.32's Unity version). Builds the prefabs and `carpets` AssetBundle |
 | `CarpetsMod/` | The BepInEx plugin (C#, .NET Framework 4.7.1, bundle embedded) |
-| `build.ps1` | Full build: Blender → Unity → MSBuild (`-Deploy` copies the DLL to the mod profile) |
+| `build.ps1` | Full build: Blender → Unity → MSBuild (`-Deploy` copies the DLL to the mod profile, `-Package` writes the Thunderstore zip) |
+| `thunderstore/` | Store page (`README.md`), `CHANGELOG.md`, `manifest.json`, `icon.png` (`make_icon.ps1`) |
 | `stair_dimensions.md` | Measured vanilla stair geometry and snap points |
 
 ## Building
@@ -59,6 +60,18 @@ with Jötunn installed. All paths are parameters of `build.ps1`.
 
 The "Carpets Test" profile holds only BepInEx and Jötunn. In r2modman, select it and click
 **Start modded**.
+
+### Releasing
+
+1. Bump `PluginVersion` in `CarpetsMod/CarpetsPlugin.cs` and add a `## <version>` entry to
+   `thunderstore/CHANGELOG.md`.
+2. Push to GitHub: the store page shows the pattern images from the repository.
+3. `.\build.ps1 -Package -RepoUrl https://github.com/<owner>/<repo>` writes
+   `dist/ModularCarpets-<version>.zip`, ready to upload to Thunderstore.
+
+Never rename a released piece: worlds and schematics store pieces by prefab name
+(`ModularCarpets_<shape>_<kind>_<pattern>_<colour>`), so renaming a piece, pattern or colour id
+removes it from every world it was placed in.
 
 ## Pieces
 
