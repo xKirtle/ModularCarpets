@@ -5,7 +5,7 @@
 .EXAMPLE
   .\build.ps1                  # everything
   .\build.ps1 -SkipBlender     # textures/prefab changes only
-  .\build.ps1 -Deploy          # also copy the DLL into the r2modman profile's plugins folder
+  .\build.ps1 -Deploy          # also copy the DLL into the "Carpets Test" r2modman profile
 #>
 param(
     [switch]$SkipBlender,
@@ -14,7 +14,10 @@ param(
     [string]$Blender  = "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe",
     [string]$Unity    = "C:\Program Files\Unity\Hub\Editor\6000.0.85f2\Editor\Unity.exe",
     [string]$MSBuild  = "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe",
-    [string]$BepInEx  = "$env:APPDATA\r2modmanPlus-local\Valheim\profiles\Kirtle Server\BepInEx"
+    # Where BepInEx.dll and Jotunn.dll are referenced from at compile time (read-only).
+    [string]$BepInEx  = "$env:APPDATA\r2modmanPlus-local\Valheim\profiles\Kirtle Server\BepInEx",
+    # Where -Deploy copies the plugin: a dedicated r2modman test profile (BepInEx + Jotunn only).
+    [string]$DeployBepInEx = "$env:APPDATA\r2modmanPlus-local\Valheim\profiles\Carpets Test\BepInEx"
 )
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -54,7 +57,7 @@ $dll = Join-Path $root 'CarpetsMod\bin\Release\ModularCarpets.dll'
 Write-Host "Built $dll ($([math]::Round((Get-Item $dll).Length / 1KB)) KiB)" -ForegroundColor Green
 
 if ($Deploy) {
-    $target = Join-Path $BepInEx 'plugins\ModularCarpets'
+    $target = Join-Path $DeployBepInEx 'plugins\ModularCarpets'
     New-Item -ItemType Directory -Force $target | Out-Null
     Copy-Item $dll $target -Force
     Write-Host "Deployed to $target" -ForegroundColor Green

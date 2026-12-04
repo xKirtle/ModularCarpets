@@ -27,8 +27,11 @@ with Jötunn installed. All paths are parameters of `build.ps1`.
 
 ```powershell
 .\build.ps1            # build everything
-.\build.ps1 -Deploy    # build and copy into the r2modman profile
+.\build.ps1 -Deploy    # build and copy into the "Carpets Test" r2modman profile
 ```
+
+The "Carpets Test" profile holds only BepInEx and Jötunn. In r2modman, select it and click
+**Start modded**.
 
 ## Adding a design
 
