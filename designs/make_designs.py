@@ -301,7 +301,165 @@ def jarl(seed):
     return f, b, noise(seed)
 
 
-PATTERNS = {"jute": jute, "kilim": kilim, "crosses": crosses, "twill": twill, "tartan": tartan, "jarl": jarl}
+# ---- added after 0.1.0
+def octagram(u, v, reach, waist):
+    """Eight-pointed star of four rhombi (two straight, two diagonal); u, v >= 0."""
+    p, q = (u + v) / np.sqrt(2), np.abs(u - v) / np.sqrt(2)
+    rhomb = lambda a, b: a / reach + b / waist < 1
+    return rhomb(u, v) | rhomb(v, u) | rhomb(p, q) | rhomb(q, p)
+
+
+def selbu(seed):
+    """Eight-pointed stars, after Norwegian knitting but with straight edges (the knitted steps
+    looked pixelated in game); sawtooth and dotted border."""
+    x, y = field_grid()
+    f = Mask(N, N)
+    u, v = np.abs(cell(x, 0.5)), np.abs(cell(y, 0.5))
+    r = np.hypot(u, v)
+    f.put(octagram(u, v, 0.42, 0.19), D)
+    f.put(octagram(u, v, 0.395, 0.165), M)
+    f.put(octagram(u, v, 0.15, 0.075), D)
+    f.put(r < 0.05, G)
+    f.put(r < 0.025, A)
+    cr = np.hypot(np.abs(cell(x + 0.25, 0.5)), np.abs(cell(y + 0.25, 0.5)))
+    f.put(cr < 0.06, M, 0.8)                                                  # round dots between the stars
+    f.put(cr < 0.025, A)
+
+    c, a = border_grid(56)
+    b = Mask(N, 56)
+    b.put(c < 5, D)
+    band = (c >= 8) & (c < 30)
+    b.put(band, D)
+    b.put(band & ((c - 8) / 22 < steps(tri(a * 10), 8)), M)                  # 10 teeth per metre
+    b.put((c >= 34) & (c < 40) & (np.abs(cell(a, 1 / 20)) < 0.2), M)        # dotted row
+    b.put((c >= 44) & (c < 46), D)
+    return f, b, noise(seed)
+
+
+def trellis(seed):
+    """Sketch, not in the mod (reads too close to kilim): a diagonal trellis of double lines,
+    accent studs where they cross; zigzag border."""
+    x, y = field_grid()
+    f = Mask(N, N)
+    p = 0.25
+    s1, s2 = np.abs(cell(x + y, p)), np.abs(cell(x - y, p))               # 0 mid-diamond, 0.5 on a line
+    f.put((s1 > 0.40) | (s2 > 0.40), M)
+    f.put((s1 > 0.46) | (s2 > 0.46), D)
+    f.put(np.maximum(np.abs(0.5 - s1), np.abs(0.5 - s2)) < 0.12, A)          # studs at the crossings
+    f.put((s1 < 0.10) & (s2 < 0.10), M, 0.8)                                  # a seed in each diamond
+
+    c, a = border_grid(48)
+    b = Mask(N, 48)
+    b.put(c < 4, D)
+    b.put((c >= 6) & (c < 8), M)
+    zig = 10 + 18 * tri(a * 12)                                               # 12 zigs per metre
+    b.put((c >= 8) & (c < 32) & (np.abs(c - zig) < 2.5), D)
+    b.put((c >= 32) & (c < 34), M)
+    b.put((c >= 38) & (c < 40), D)
+    return f, b, noise(seed)
+
+
+def medallion(seed):
+    """One big ringed medallion per metre with eight spokes; a beaded border."""
+    x, y = field_grid()
+    f = Mask(N, N)
+    u, v = cell(x, 1.0), cell(y, 1.0)
+    r, th = np.hypot(u, v), np.arctan2(v, u)
+    f.put((r > 0.33) & (r < 0.37), D)
+    f.put((r > 0.345) & (r < 0.355), M)
+    spoke = np.abs(((th / (np.pi / 4)) + 0.5) % 1.0 - 0.5) * (np.pi / 4) * r  # distance to nearest spoke
+    f.put((spoke < 0.012) & (r > 0.08) & (r < 0.29), M)
+    f.put((np.abs(r - 0.27) + spoke < 0.035), A)                                # diamond tips
+    f.put(r < 0.07, M)
+    f.put(r < 0.035, A)
+    rc = np.hypot(0.5 - np.abs(u), 0.5 - np.abs(v))                           # quarter rings at the corners
+    f.put((rc > 0.11) & (rc < 0.13), M, 0.8)
+
+    c, a = border_grid(60)
+    b = Mask(N, 60)
+    b.put(c < 44, D)
+    b.put((c >= 3) & (c < 5), M, 0.8)
+    b.put((c >= 39) & (c < 41), M, 0.8)
+    ab = np.abs(cell(a, 1 / 12)) * N / 12                                     # px from the nearest bead
+    b.put(np.hypot(ab, c - 22) < 8, M)
+    b.put(np.hypot(ab, c - 22) < 3, A)
+    b.put(np.hypot(np.abs(cell(a + 1 / 24, 1 / 12)) * N / 12, c - 22) < 2.5, M, 0.8)
+    return f, b, noise(seed)
+
+
+def peel(seed):
+    """Orange peel: overlapping circles leave pointed lenses; a scalloped border."""
+    x, y = field_grid()
+    f = Mask(N, N)
+    p = 0.5
+    R = p / np.sqrt(2)
+    u, v = np.abs(cell(x + p / 2, p)) * p, np.abs(cell(y + p / 2, p)) * p   # metres from a lattice point
+    inside = np.zeros(x.shape, np.int32)
+    ring = np.full(x.shape, np.inf)
+    for dx in (0, p):
+        for dy in (0, p):
+            d = np.hypot(u - dx, v - dy)
+            inside += d < R
+            ring = np.minimum(ring, np.abs(d - R))
+    f.put(inside >= 2, M)
+    f.put(ring < 0.008, D)
+    f.put(np.hypot(u, v) < 0.035, A)                                           # stud on each lattice point
+    f.put(np.hypot(p / 2 - u, p / 2 - v) < 0.025, D)                          # and between them
+
+    c, a = border_grid(52)
+    b = Mask(N, 52)
+    b.put(c < 6, D)
+    s = np.abs(cell(a, 1 / 8)) * N / 8                                        # px from a scallop centre
+    arc = np.hypot(s, c - 6)
+    b.put((c >= 6) & (arc < 22), M)
+    b.put((c >= 6) & (np.abs(arc - 22) < 2), D)
+    b.put((c >= 6) & (arc < 6), A)
+    b.put((c >= 36) & (c < 38), D)
+    return f, b, noise(seed)
+
+
+def cabin(seed):
+    """Log cabin: nested squares stepping out from a bright hearth; checker border."""
+    x, y = field_grid()
+    f = Mask(N, N)
+    d = np.maximum(np.abs(cell(x, 0.5)), np.abs(cell(y, 0.5)))                # 0 centre .. 0.5 edge
+    for lo, hi, role, shade in [(0.00, 0.06, A, 1.0), (0.06, 0.12, D, 1.0), (0.12, 0.20, M, 1.0),
+                                (0.20, 0.26, G, 0.72), (0.26, 0.34, M, 0.82), (0.43, 0.50, D, 0.85)]:
+        f.put((d >= lo) & (d < hi), role, shade)
+
+    c, a = border_grid(48)
+    b = Mask(N, 48)
+    b.put(c < 4, D)
+    band = (c >= 8) & (c < 24)
+    b.put(band, M)
+    chk = (np.abs(cell(a, 1 / 16)) < 0.25) ^ (c >= 16)
+    b.put(band & chk, D)
+    b.put((c >= 28) & (c < 31), A)
+    return f, b, noise(seed)
+
+
+def hail(seed):
+    """Quiet: a scatter of small diamonds and pin dots, two weights; thin twin-line border."""
+    x, y = field_grid()
+    f = Mask(N, N)
+    d1 = steps(np.abs(cell(x, 0.25)), 16) + steps(np.abs(cell(y, 0.25)), 16)
+    d2 = steps(np.abs(cell(x + 0.125, 0.25)), 16) + steps(np.abs(cell(y + 0.125, 0.25)), 16)
+    f.put(d1 < 0.13, M)
+    f.put(d1 < 0.04, A)
+    f.put(d2 < 0.06, D, 0.9)
+
+    c, a = border_grid(40)
+    b = Mask(N, 40)
+    b.put(c < 3, D)
+    b.put((c >= 6) & (c < 8), M)
+    b.put((c >= 12) & (c < 20) & (np.abs(cell(a, 1 / 16)) / 0.35 + np.abs(c - 16) / 4 < 1), M)
+    b.put((c >= 24) & (c < 26), M)
+    return f, b, noise(seed, amount=0.05)
+
+
+PATTERNS = {"jute": jute, "kilim": kilim, "crosses": crosses, "twill": twill, "tartan": tartan, "jarl": jarl,
+            "selbu": selbu, "peel": peel, "medallion": medallion, "cabin": cabin, "hail": hail}
+# (append new patterns: a pattern's fibre-noise seed comes from its position here)
 
 
 def main():

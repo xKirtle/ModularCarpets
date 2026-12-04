@@ -2,7 +2,7 @@
   "name": "ModularCarpets",
   "version_number": "{{VERSION}}",
   "website_url": "{{REPO}}",
-  "description": "Modular carpets for the hammer: tiles, corners, junctions and stair runners that snap onto stone stairs. 6 patterns in 10 colours from crafting materials. Build any width or shape; schematic-mod safe.",
+  "description": "Modular carpets for the hammer: tiles, corners, junctions and stair runners that snap onto stone stairs. 11 patterns in 10 colours from crafting materials. Build any width or shape; schematic-mod safe.",
   "dependencies": [
     "denikson-BepInExPack_Valheim-5.4.2360",
     "ValheimModding-Jotunn-2.30.3"

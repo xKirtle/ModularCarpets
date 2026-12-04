@@ -80,7 +80,7 @@ namespace Carpets
         };
 
         // Hammer tab order; patterns not listed here follow alphabetically.
-        private static readonly string[] PatternOrder = { "jute", "twill", "tartan", "crosses", "kilim", "jarl" };
+        private static readonly string[] PatternOrder = { "jute", "twill", "tartan", "crosses", "kilim", "jarl", "selbu", "peel", "hail", "cabin", "medallion" };
 
         private AssetBundle _bundle;
         private ConfigEntry<bool> _fullResolution;
@@ -95,7 +95,7 @@ namespace Carpets
             }
             _fullResolution = Config.Bind("Graphics", "Full resolution textures", false,
                 "Paint carpets at 256 px per metre instead of 128. Uses four times the video memory " +
-                "(about 120 MB instead of 30 MB for all carpets). Takes effect after a restart.");
+                "(about 240 MB instead of 60 MB for all carpets). Takes effect after a restart.");
             PrefabManager.OnVanillaPrefabsAvailable += AddPieces;
             new Harmony(PluginGuid).PatchAll(typeof(CarpetsPlugin).Assembly);
         }

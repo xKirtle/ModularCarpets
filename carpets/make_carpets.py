@@ -47,6 +47,8 @@ REPO = os.path.dirname(HERE)
 DESIGNS = os.path.join(REPO, "designs")
 PREVIEW_DESIGN = "jarl"      # pattern shown in the 3D previews (falls back to the first one)
 PREVIEW_PALETTE = "redjute"  # ...in this colour (palettes.txt id)
+DOC_STAIRS = (32.0, 36.0, 38.0, 40.0)   # README stairs render: single stair x, then three side by side
+DOC_STAIRS_SHOT = ((36.0, 7.0, 13.0), (36.0, 0.2, 0.3), 30)   # camera position, target, lens (mm)
 
 # Each piece kind is described by the outline of the whole carpet around it, in tile space:
 # the tile's own closed edges plus the edges of carpet that continues beyond it. The ribbon is
@@ -411,8 +413,18 @@ def build_textures(out):
         if old.endswith(".png") and old[:-4] not in sheet:
             os.remove(os.path.join(docs, old))
     for pattern in sheet:
-        pattern_sheet(sheet[pattern], palettes, os.path.join(docs, f"{pattern}.png"))
+        pattern_sheet(sheet[pattern], palettes, os.path.join(docs, f"{pattern}.png"),
+                      os.path.join(label_dir(out), "patterns", f"{pattern}.txt"))
+    pieces = os.path.join(REPO, "docs", "pieces")          # the README's pieces section
+    os.makedirs(pieces, exist_ok=True)
+    piece_docs(sheet.get(PREVIEW_DESIGN, next(iter(sheet.values()))), preview_colours, pieces,
+               os.path.join(label_dir(out), "pieces"))
     return preview
+
+
+def label_dir(out):
+    """Label text for the docs/ images: <folder>/<image>.txt (read by carpets/label_sheets.ps1)."""
+    return os.path.join(out, "export", "doc_labels")
 
 
 # Swatch per pattern and palette, in 2 m tiles (gx east, gy north): a 3 x 3 room rug from the
@@ -424,21 +436,25 @@ SHEET_TILES = {
 }
 
 
-SHEET_COLS, SHEET_LABEL = 5, 40      # pattern sheets: colours per row, px left above each rug for a label
+# Pattern sheets: colours per row, px above each rug for its label, px between rugs. Two large rugs
+# per row, so a README column shows them barely scaled: shrunk much further, browsers turn fine
+# repeats (twill, hail) into moire bands.
+SHEET_COLS, SHEET_LABEL, SHEET_GAP = 2, 64, 48
 
 
-def pattern_sheet(entry, palettes, path, px_per_m=64):
-    """One pattern as a 3 x 3 room rug in every colour, large enough to judge the motif.
-    Leaves SHEET_LABEL px above each rug (filled by carpets/label_sheets.ps1, run by build.ps1)."""
+def pattern_sheet(entry, palettes, path, labels_path, px_per_m=128):
+    """One pattern as a 3 x 3 room rug in every colour, large enough to judge the motif. Colour
+    names go above each rug, via labels_path (drawn by carpets/label_sheets.ps1, run by build.ps1)."""
     composed, fibre = entry
     s = PX_PER_M // px_per_m
-    t, gap = 2 * px_per_m, px_per_m // 2
+    t, gap = 2 * px_per_m, SHEET_GAP
     cell_px = 3 * t
     rows = (len(palettes) + SHEET_COLS - 1) // SHEET_COLS
     H = rows * (cell_px + SHEET_LABEL + gap) + gap
     img = np.full((H, SHEET_COLS * (cell_px + gap) + gap, 4), 0.30, np.float32)
     img[..., 3] = 1.0
-    for j, (_, _, _, colours) in enumerate(palettes):
+    labels = []
+    for j, (_, item, label, colours) in enumerate(palettes):
         r, col = divmod(j, SHEET_COLS)
         top = gap + r * (cell_px + SHEET_LABEL + gap) + SHEET_LABEL      # from the top of the image
         y0 = H - top - cell_px                                         # row 0 is the bottom
@@ -447,7 +463,10 @@ def pattern_sheet(entry, palettes, path, px_per_m=64):
             a = colourise(composed[kind], fibre, colours)
             small = a.reshape(a.shape[0] // s, s, a.shape[1] // s, s, 4).mean(axis=(1, 3))
             img[y0 + gy * t:y0 + (gy + 1) * t, x0 + gx * t:x0 + (gx + 1) * t] = np.rot90(small, k)
+        labels.append((x0, top - SHEET_LABEL + 4, "heading", label))
+        labels.append((x0, top - SHEET_LABEL + 34, "subheading", item))
     save_rgba(img, path)
+    write_labels(labels_path, labels)
 
 
 def design_sheet(sheet, palettes, path, px_per_m=32):
@@ -469,6 +488,114 @@ def design_sheet(sheet, palettes, path, px_per_m=32):
                 small = a.reshape(a.shape[0] // s, s, a.shape[1] // s, s, 4).mean(axis=(1, 3))
                 img[y0 + gy * t:y0 + (gy + 1) * t, x0 + gx * t:x0 + (gx + 1) * t] = np.rot90(small, k)
     save_rgba(img, path)
+
+
+# ---------------------------------------------------------------- README: pieces
+# Hammer names of the floor pieces (CarpetsPlugin.Variants), for the labels.
+PIECE_LABELS = {
+    "straight": "carpet", "end": "carpet end", "corner": "carpet corner", "tee": "carpet T-junction",
+    "cross": "carpet crossing", "edge": "carpet edge", "outer_corner": "carpet outer corner",
+    "edge_inner_se": "carpet edge, inner corner left", "edge_inner_ne": "carpet edge, inner corner right",
+    "fill": "carpet fill", "reducer": "wide-to-narrow reducer",
+}
+PIECE_ROWS = [
+    ("Shaped pieces", ["straight", "end", "corner", "tee", "cross"]),
+    ("Modular pieces: combine them into carpets of any width", ["edge", "outer_corner", "edge_inner_se", "edge_inner_ne", "fill"]),
+    ("Reducer: two columns into one", ["reducer"]),
+]
+# Assembly examples: (caption, {(gx, gy): (kind, k)}), 2 m tiles, gx east, gy north, k = quarter
+# turns clockwise (the yaw / 90 of build_preview). Same layouts as the 3D preview scene.
+ASSEMBLY = [
+    ("A rug of any size", {
+        (0, 2): ("outer_corner", 0), (1, 2): ("edge", 1), (2, 2): ("outer_corner", 1),
+        (0, 1): ("edge", 0), (1, 1): ("fill", 0), (2, 1): ("edge", 2),
+        (0, 0): ("outer_corner", 3), (1, 0): ("edge", 3), (2, 0): ("outer_corner", 2)}),
+    ("Narrowing to one column", {
+        (0, 0): ("outer_corner", 3), (1, 0): ("outer_corner", 2),
+        (0, 1): ("edge", 0), (1, 1): ("edge", 2),
+        (0, 2): ("edge_inner_ne", 0), (1, 2): ("outer_corner", 1),
+        (0, 3): ("straight", 0), (0, 4): ("end", 0)}),
+    ("Narrowing, centred", {
+        (0, 0): ("outer_corner", 3), (1, 0): ("outer_corner", 2),
+        (0, 1): ("edge", 0), (1, 1): ("edge", 2),
+        (0, 2): ("reducer", 0), (0.5, 3): ("straight", 0), (0.5, 4): ("end", 0)}),
+]
+ASSEMBLY_TAGS = {"straight": "carpet", "end": "end", "edge": "edge", "outer_corner": "outer corner",
+                 "fill": "fill", "edge_inner_ne": "inner corner right", "reducer": "reducer"}
+
+
+def write_labels(path, labels):
+    """Text for carpets/label_sheets.ps1: one 'x|y|style|text' line per label, y from the top."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        for x, y, style, text in labels:
+            fh.write(f"{int(x)}|{int(y)}|{style}|{text}\n")
+
+
+def piece_docs(entry, colours, docs, label_dir, px_per_m=64):
+    """README images of the floor pieces: pieces.png (every piece on its own) and assembly.png
+    (modular pieces put together, seams outlined). Labels go to label_dir for label_sheets.ps1."""
+    composed, fibre = entry
+    s = PX_PER_M // px_per_m
+    t = 2 * px_per_m
+
+    def tile(kind, k=0):
+        a = colourise(composed[kind], fibre, colours)
+        return np.rot90(a.reshape(a.shape[0] // s, s, a.shape[1] // s, s, 4).mean(axis=(1, 3)), k)
+
+    def canvas(h, w):
+        img = np.full((h, w, 4), 0.30, np.float32)
+        img[..., 3] = 1.0
+        return img
+
+    # pieces.png: one row per group, title above, hammer name below each piece
+    gap, title, name = 40, 34, 40
+    W = 5 * t + 6 * gap
+    H = len(PIECE_ROWS) * (title + t + name) + gap
+    img, labels = canvas(H, W), []
+    top = gap // 2
+    for heading, kinds in PIECE_ROWS:
+        labels.append((gap, top + 6, "title", heading))
+        x = gap
+        for kind in kinds:
+            a = tile(kind)
+            h, w = a.shape[:2]
+            y0 = H - (top + title) - h                       # row 0 is the bottom of the image
+            img[y0:y0 + h, x:x + w] = a
+            for i, line in enumerate(PIECE_LABELS[kind].split(", ")):
+                labels.append((x, top + title + h + 6 + 16 * i, "label", line))
+            x += w + gap
+        top += title + t + name
+    save_rgba(img, os.path.join(docs, "pieces.png"))
+    write_labels(os.path.join(label_dir, "pieces.txt"), labels)
+
+    # assembly.png: the examples side by side, bottom-aligned, caption underneath
+    gap, caption = 48, 40
+    rows = max(max(gy for _, gy in tiles) + 1 for _, tiles in ASSEMBLY)
+    widths = [max(gx + (2 if kind == "reducer" else 1) for (gx, _), (kind, _) in tiles.items())
+              for _, tiles in ASSEMBLY]
+    W = int(sum(widths) * t + (len(ASSEMBLY) + 1) * gap)
+    H = rows * t + caption + 2 * gap
+    img, labels = canvas(H, W), []
+    seam = np.array([1.0, 1.0, 1.0, 1.0], np.float32)
+    x0 = gap
+    for (heading, tiles), width in zip(ASSEMBLY, widths):
+        base = caption + gap                                  # px from the image bottom
+        rects = []
+        for (gx, gy), (kind, k) in tiles.items():
+            a = tile(kind, k)
+            h, w = a.shape[:2]
+            x, y = int(x0 + gx * t), base + gy * t
+            img[y:y + h, x:x + w] = a
+            rects.append((x, y, w, h))
+            labels.append((x + w // 2, H - (y + h // 2), "tag", ASSEMBLY_TAGS[kind]))
+        for x, y, w, h in rects:                              # seams: faint outline of each piece
+            for sl in (np.s_[y:y + h, x], np.s_[y:y + h, x + w - 1], np.s_[y, x:x + w], np.s_[y + h - 1, x:x + w]):
+                img[sl] = img[sl] * 0.45 + seam * 0.55
+        labels.append((x0, H - base + 12, "title", heading))
+        x0 += int(width * t) + gap
+    save_rgba(img, os.path.join(docs, "assembly.png"))
+    write_labels(os.path.join(label_dir, "assembly.txt"), labels)
 
 
 def flat_image(name, rgb):
@@ -523,11 +650,13 @@ def build_preview(scene, meshes, images, out):
     ground = make_material("ProxyGround", flat_image("ground", (0.30, 0.27, 0.22)))
     mats = {k: make_material(f"Carpet_{k}", img) for k, img in images.items()}
 
-    for cx in (0.0, 7.0, 9.0):                       # proxy stone stairs: a single one and a pair
+    for cx in (0.0, 7.0, 9.0) + DOC_STAIRS:          # proxy stone stairs: a single one, a pair, docs
         for n in range(1, STEPS + 1):
             box(f"step{cx}_{n}", cx - 1.02, cx + 1.02, 0, RISE * n, 1 - RUN * n, 1 - RUN * (n - 1), stone, coll)
-    box("ground", -7, 28, -0.2, 0, 1, 16, ground, coll)
-    box("landing", -7, 28, -0.2, 1, -8, -1, stone, coll)
+    box("ground", -7, 60, -0.2, 0, 1, 16, ground, coll)
+    box("landing", -7, 60, -0.2, 1, -8, -1, stone, coll)
+    box("docs_pit", 12, 60, -0.2, 0, -1, 1, ground, coll)     # README stairs: no void beside the steps
+    box("docs_back", 12, 60, -0.2, 1, -30, -8, stone, coll)   # ...or behind the landing
 
     # yaw (degrees) turns a piece's closed W side to: 0 -> W, 90 -> N, 180 -> E, -90 -> S
     f2, f4, st = meshes
@@ -573,6 +702,24 @@ def build_preview(scene, meshes, images, out):
         (0, 0): ("fill", 0),
     }.items():
         place(coll, f2, mats, kind, (17 + dx, 0, 7 + dz), yaw)
+    # README stairs (east of the rest, out of the other shots): a single runner, and a staircase
+    # three stairs wide from the right edge, fill and left edge runners, with wide carpet around.
+    sx, (a, b, c) = DOC_STAIRS[0], DOC_STAIRS[1:]
+    place(coll, st, mats, "straight", (sx, 0, 0))
+    place(coll, f2, mats, "straight", (sx, 0, 2))
+    place(coll, f2, mats, "end", (sx, 0, 4), 180)
+    place(coll, f2, mats, "end", (sx, 1, -2))
+    place(coll, st, mats, "edge", (a, 0, 0))
+    place(coll, st, mats, "fill", (b, 0, 0))
+    place(coll, st, mats, "edge_mirror", (c, 0, 0))
+    for z, y, (west, mid, east) in [
+        (2, 0, (("edge", 0), ("fill", 0), ("edge", 180))),
+        (4, 0, (("outer_corner", -90), ("edge", -90), ("outer_corner", 180))),
+        (-2, 1, (("edge", 0), ("fill", 0), ("edge", 180))),
+        (-4, 1, (("outer_corner", 0), ("edge", 90), ("outer_corner", 90))),
+    ]:
+        for x, (kind, yaw) in zip((a, b, c), (west, mid, east)):
+            place(coll, f2, mats, kind, (x, y, z), yaw)
     # Centred reducer: a two-column carpet narrowing to a regular one.
     place(coll, f2, mats, "outer_corner", (23, 0, 3))
     place(coll, f2, mats, "outer_corner", (25, 0, 3), 90)
@@ -611,6 +758,24 @@ def build_preview(scene, meshes, images, out):
         cam.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
         scene.render.filepath = os.path.join(out, fname)
         bpy.ops.render.render(write_still=True)
+
+    # README: the stairs, with the runners named (positions projected for label_sheets.ps1)
+    from bpy_extras.object_utils import world_to_camera_view
+    cam.data.type, cam.data.lens = "PERSP", DOC_STAIRS_SHOT[2]
+    cam.location = unity_to_blender(*DOC_STAIRS_SHOT[0])
+    cam.rotation_euler = (unity_to_blender(*DOC_STAIRS_SHOT[1]) - cam.location).to_track_quat("-Z", "Y").to_euler()
+    scene.render.resolution_x, scene.render.resolution_y = 1200, 700
+    scene.world = scene.world or bpy.data.worlds.new("World")
+    scene.world.color = (0.073, 0.073, 0.073)         # behind the landing: the docs grey, not black
+    scene.render.filepath = os.path.join(REPO, "docs", "pieces", "stairs.png")
+    bpy.ops.render.render(write_still=True)
+    bpy.context.view_layer.update()
+    sx, (a, b, c) = DOC_STAIRS[0], DOC_STAIRS[1:]
+    labels = []
+    for x, text in [(sx, "stair runner"), (a, "right edge"), (b, "fill"), (c, "left edge")]:
+        p = world_to_camera_view(scene, cam, unity_to_blender(x, 0.55, 0.0))
+        labels.append((p.x * 1200, (1 - p.y) * 700, "tag", text))
+    write_labels(os.path.join(label_dir(out), "pieces", "stairs.txt"), labels)
 
 
 # ---------------------------------------------------------------- export

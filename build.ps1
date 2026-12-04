@@ -119,7 +119,7 @@ if ($Deploy) {
 }
 
 if ($Package) {
-    # Thunderstore package: manifest.json, icon.png, README.md at the root, the DLL under plugins/.
+    # Thunderstore package: manifest.json, icon.png, README.md (the repository's) at the root, the DLL under plugins/.
     # The version comes from the plugin, so the two can't drift apart. CHANGELOG.md is added by
     # the publish workflow, from the GitHub release notes.
     $store = Join-Path $root 'thunderstore'
@@ -131,10 +131,14 @@ if ($Package) {
     Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Force (Join-Path $stage 'plugins') | Out-Null
     $utf8 = New-Object System.Text.UTF8Encoding $false
-    foreach ($name in 'manifest.json', 'README.md') {
-        $text = & $fill ([IO.File]::ReadAllText((Join-Path $store $name)))
-        [IO.File]::WriteAllText((Join-Path $stage $name), $text, $utf8)
-    }
+    $text = & $fill ([IO.File]::ReadAllText((Join-Path $store 'manifest.json')))
+    [IO.File]::WriteAllText((Join-Path $stage 'manifest.json'), $text, $utf8)
+    # The store page is the repository's README, with relative links made absolute: images from
+    # the raw files of $Branch, other files (DEVELOPMENT.md, ...) on GitHub.
+    $text = [IO.File]::ReadAllText((Join-Path $root 'README.md'))
+    $text = [regex]::Replace($text, '(!\[[^\]]*\])\((?!https?://)([^)]+)\)', "`$1($raw/`$2)")
+    $text = [regex]::Replace($text, '(\[[^\]]*\])\((?!https?://|#)([^)]+)\)', "`$1($RepoUrl/blob/$Branch/`$2)")
+    [IO.File]::WriteAllText((Join-Path $stage 'README.md'), $text, $utf8)
     $manifest = Get-Content (Join-Path $stage 'manifest.json') -Raw | ConvertFrom-Json
     if ($manifest.description.Length -gt 250) { throw "manifest description is $($manifest.description.Length) characters (max 250)" }
     Add-Type -AssemblyName System.Drawing
