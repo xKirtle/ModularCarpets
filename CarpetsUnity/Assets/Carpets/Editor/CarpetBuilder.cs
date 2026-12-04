@@ -145,7 +145,10 @@ namespace Carpets.Editor
                 mat = new Material(Shader.Find("Standard"));
                 AssetDatabase.CreateAsset(mat, path);
             }
-            mat.mainTexture = AssetDatabase.LoadAssetAtPath<Texture2D>(Root + "/Textures/carpet_placeholder__straight.png");
+            // Editor-only look of the prefabs: any design's straight texture (the mod swaps it).
+            string straight = AssetDatabase.FindAssets("t:Texture2D __straight", new[] { Root + "/Textures" })
+                .Select(AssetDatabase.GUIDToAssetPath).OrderBy(p => p).FirstOrDefault();
+            mat.mainTexture = straight == null ? null : AssetDatabase.LoadAssetAtPath<Texture2D>(straight);
             EditorUtility.SetDirty(mat);
             AssetDatabase.SaveAssets();
             return mat;

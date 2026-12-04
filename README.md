@@ -76,9 +76,18 @@ Create `designs/<design>/` with two images and run `.\build.ps1`:
 The build warns when a design breaks either symmetry rule. It also writes
 `carpets/preview_designs.png`, a top-down swatch of every design as a room rug and a runner.
 
-`designs/make_designs.py` paints the starter designs (hearth, fjord, moss, ashwool, jarl)
-procedurally. The build doesn't run it; run it only to regenerate those designs, and replace any
-of them with hand-painted images whenever you like:
+`designs/make_designs.py` paints the designs procedurally as a motif plus a palette. The palettes
+are matched to colours sampled from Valheim's own materials (listed at the top of the script):
+
+| Design | Motif | Suits |
+|---|---|---|
+| red_jute, blue_jute | plain jute weave, striped hem | wood, core wood; matches the vanilla jute carpets |
+| jarl | rosettes + ring chain, gold on plum-black | black marble, darkwood, ashwood |
+| crimson_jarl, azure_jarl | the same on red / blue jute grounds | black marble, stone, wood |
+| grausten | the same in roof terracotta on bone | grausten, stone |
+
+The build doesn't run it; run it only to regenerate those designs, and replace any of them with
+hand-painted images whenever you like:
 
 ```powershell
 & "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --factory-startup --python designs/make_designs.py

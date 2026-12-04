@@ -42,6 +42,7 @@ PX_PER_M = 256       # texture density of composed piece textures
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 DESIGNS = os.path.join(REPO, "designs")
+PREVIEW_DESIGN = "jarl"   # design shown in the 3D previews (falls back to the first one)
 
 # Each piece kind is described by the outline of the whole carpet around it, in tile space:
 # the tile's own closed edges plus the edges of carpet that continues beyond it. The ribbon is
@@ -281,35 +282,6 @@ def save_rgba(arr, path):
     return img
 
 
-def ensure_placeholder_design():
-    """Writes designs/placeholder/{field,border}.png if missing (red field, gold ribbon)."""
-    d = os.path.join(DESIGNS, "placeholder")
-    if os.path.exists(os.path.join(d, "field.png")) and os.path.exists(os.path.join(d, "border.png")):
-        return
-    os.makedirs(d, exist_ok=True)
-    n = PX_PER_M                                     # 1 m field repeat, 4 diamonds per metre
-    u, v = np.meshgrid((np.arange(n) + 0.5) / n, (np.arange(n) + 0.5) / n)
-    field = np.empty((n, n, 4), np.float32)
-    field[:] = (0.42, 0.07, 0.05, 1)
-    fu, fv = (u * 4) % 1 - 0.5, (v * 4) % 1 - 0.5
-    dd = np.abs(fu) + np.abs(fv)
-    field[(dd > 0.30) & (dd < 0.38)] = (0.80, 0.62, 0.28, 1)
-    field[dd < 0.10] = (0.12, 0.20, 0.30, 1)
-    save_rgba(field, os.path.join(d, "field.png"))
-
-    bw = 48                                          # 48 px = 0.1875 m ribbon
-    c, a = np.meshgrid(np.arange(bw) + 0.5, (np.arange(n) + 0.5) / n)   # c: px from outer edge
-    border = np.empty((n, bw, 4), np.float32)
-    border[:] = (0.78, 0.58, 0.22, 1)                 # gold ribbon
-    border[c < 3] = (0.30, 0.20, 0.10, 1)             # outer hem
-    border[(c > 8) & (c < 11)] = (0.20, 0.05, 0.04, 1)
-    border[(c > 38) & (c < 42)] = (0.20, 0.05, 0.04, 1)
-    border[c >= 42] = (0.42, 0.07, 0.05, 1)            # blends into the field colour
-    dot = np.abs((a * 4) % 1 - 0.5) * (n / 4) + np.abs(c - 25) < 9   # small diamond every 0.25 m
-    border[dot] = (0.42, 0.07, 0.05, 1)
-    save_rgba(border, os.path.join(d, "border.png"))
-    print("[carpets] wrote placeholder design sources")
-
 
 def compose(field, border, kind):
     """Compose a piece texture: field everywhere, ribbon within ribbon width of the outline."""
@@ -347,14 +319,19 @@ def check_symmetry(design, field, border):
     can also be laid either way round, so the border must read the same in both directions
     along its length. Small differences (wool noise) are ignored.
     """
-    def differs(a, b):
-        return np.mean(np.max(np.abs(a[..., :3] - b[..., :3]), axis=-1) > 0.2) > 0.005
+    def smooth(a, both):   # 4 px averages drop fibre noise (borders: along the length only)
+        h, w = a.shape[:2]
+        a = a[..., :3].reshape(h // 4, 4, w, 3).mean(axis=1)
+        return a.reshape(h // 4, w // 4, 4, 3).mean(axis=2) if both else a
+
+    def differs(a, b, both=True):
+        return np.mean(np.max(np.abs(smooth(a, both) - smooth(b, both)), axis=-1) > 0.2) > 0.005
     problems = []
     if differs(field, field[:, ::-1]) or differs(field, field[::-1]):
         problems.append("field.png is not mirror-symmetric")
     if field.shape[0] == field.shape[1] and differs(field, field.transpose(1, 0, 2)):
         problems.append("field.png changes when turned 90 degrees")
-    if differs(border, border[::-1]):
+    if differs(border, border[::-1], both=False):
         problems.append("border.png is not symmetric along its length")
     for p in problems:
         print(f"[carpets] WARNING design '{design}': {p}; rotated pieces will show seams")
@@ -362,7 +339,6 @@ def check_symmetry(design, field, border):
 
 def build_textures(out):
     """Returns {kind: blender image} of the first design for previews."""
-    ensure_placeholder_design()
     tex_dir = os.path.join(out, "export", "textures")
     os.makedirs(tex_dir, exist_ok=True)
     for old in os.listdir(tex_dir):                  # drop kinds/designs that no longer exist
@@ -383,10 +359,12 @@ def build_textures(out):
         for kind in KINDS:
             composed[kind] = compose(field, border, kind)
             img = save_rgba(composed[kind], os.path.join(tex_dir, f"carpet_{design}__{kind}.png"))
-            if design == "placeholder" or not preview:
-                preview.setdefault(kind, img)
+            if design == PREVIEW_DESIGN or kind not in preview:
+                preview[kind] = img
         sheet[design] = composed
         print(f"[carpets] design '{design}': {len(KINDS)} textures")
+    if not sheet:
+        raise RuntimeError(f"no designs in {DESIGNS}: run designs/make_designs.py or add one")
     design_sheet(sheet, os.path.join(out, "preview_designs.png"))
     return preview
 
