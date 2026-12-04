@@ -46,6 +46,13 @@ Every design gets all of these in the hammer's **Carpets** tab:
 | Stair runner | stone stair, 2 m | both sides |
 | Wide carpet | 4×2 | outer sides |
 | Wide stair runner | two stone stairs side by side, 4 m | outer sides |
+| Wide carpet end | 4×2 | outer sides + one end |
+| Wide carpet T-split | 4×2 | wide carpet ends and splits into regular carpets to both sides |
+| Wide-to-narrow reducer | 4×2 | narrows to a centred regular carpet |
+| Wide-to-narrow reducer (left / right) | 4×2 | narrows to a regular carpet in line with one side |
+
+Wide tiles have snap points every metre along their long edges, so regular carpets attach
+centred or flush with either side.
 
 ## Adding a design
 
@@ -57,8 +64,10 @@ Create `designs/<design>/` with two images and run `.\build.ps1`:
 - `border.png`: the ribbon's cross-section. Column 0 is the carpet's outer edge; the width is the
   ribbon width (48 px ≈ 19 cm). The height must be 256 px (repeats every 1 m).
 
-`carpets/make_carpets.py` composes one texture per piece kind (`carpet_<design>__<kind>.png`),
-mitring the ribbon where it closes and turning it at inner corners. The previews it renders
+`carpets/make_carpets.py` composes one texture per piece kind (`carpet_<design>__<kind>.png`).
+Each kind is described by the outline of the whole carpet around the tile (`KINDS`), and the
+ribbon is drawn within ribbon width of that outline: mitred where it closes, wrapped where it
+turns inward. A new piece shape is a new outline entry plus a line in the mod's `Variants` table. The previews it renders
 (`carpets/preview_*.png`) show a sample layout of every piece.
 
 ## Legal

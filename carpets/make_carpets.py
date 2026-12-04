@@ -43,14 +43,41 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 DESIGNS = os.path.join(REPO, "designs")
 
-# Which sides carry a closed border, per piece kind. W/E = -x/+x, S/N = front (+z) / back (-z).
+# Each piece kind is described by the outline of the whole carpet around it, in tile space:
+# the tile's own closed edges plus the edges of carpet that continues beyond it. The ribbon is
+# drawn wherever a texel lies within ribbon width of that outline (L-infinity distance), which
+# mitres convex corners and wraps concave ones automatically.
+# V(x, z0, z1): outline edge along z at x;  H(z, x0, x1): outline edge along x at z.
+# Directions: W/E = -x/+x, S = front (+z, v = 0), N = back (-z, v = 1).
+INF = 50.0
+
+
+def V(x, z0, z1):
+    return ("V", x, z0, z1)
+
+
+def H(z, x0, x1):
+    return ("H", z, x0, x1)
+
+
 KINDS = {
-    "straight": {"closed": "WE", "half": (1.0, 1.0)},
-    "end":      {"closed": "WEN", "half": (1.0, 1.0)},
-    "corner":   {"closed": "WN", "half": (1.0, 1.0)},
-    "tee":      {"closed": "W", "half": (1.0, 1.0)},
-    "cross":    {"closed": "", "half": (1.0, 1.0)},
-    "wide":     {"closed": "WE", "half": (2.0, 1.0)},
+    # 2 x 2 m
+    "straight": ((1, 1), [V(-1, -INF, INF), V(1, -INF, INF)]),
+    "end":      ((1, 1), [V(-1, -1, INF), V(1, -1, INF), H(-1, -1, 1)]),
+    "corner":   ((1, 1), [V(-1, -1, INF), H(-1, -1, INF), V(1, 1, INF), H(1, 1, INF)]),
+    "tee":      ((1, 1), [V(-1, -INF, INF), V(1, -INF, -1), H(-1, 1, INF), V(1, 1, INF), H(1, 1, INF)]),
+    "cross":    ((1, 1), [V(1, -INF, -1), H(-1, 1, INF), V(1, 1, INF), H(1, 1, INF),
+                          V(-1, -INF, -1), H(-1, -INF, -1), V(-1, 1, INF), H(1, -INF, -1)]),
+    # 4 x 2 m: wide carpet coming from the S side
+    "wide":     ((2, 1), [V(-2, -INF, INF), V(2, -INF, INF)]),
+    "wide_end": ((2, 1), [V(-2, -1, INF), V(2, -1, INF), H(-1, -2, 2)]),
+    # narrows to a regular carpet leaving the N side: centred / along the W half / along the E half
+    "reducer":       ((2, 1), [V(-2, -1, INF), V(2, -1, INF), H(-1, -2, -1), H(-1, 1, 2),
+                               V(-1, -INF, -1), V(1, -INF, -1)]),
+    "reducer_west":  ((2, 1), [V(-2, -INF, INF), V(2, -1, INF), H(-1, 0, 2), V(0, -INF, -1)]),
+    "reducer_east":  ((2, 1), [V(2, -INF, INF), V(-2, -1, INF), H(-1, -2, 0), V(0, -INF, -1)]),
+    # wide carpet ends and splits into regular carpets leaving W and E
+    "wide_tee": ((2, 1), [H(-1, -INF, INF), V(-2, 1, INF), H(1, -INF, -2), V(2, 1, INF), H(1, 2, INF)]),
 }
 
 
@@ -198,7 +225,8 @@ def add_snappoints(parent, points, collection):
 
 
 def floor_snaps(hx):
-    xs = [-hx, hx] if hx <= 1 else [-hx, 0.0, hx]
+    # wide tiles: every metre along the long edges, so regular carpets attach centred or offset
+    xs = [-hx, hx] if hx <= 1 else [-hx + i for i in range(int(2 * hx) + 1)]
     return [(x, 0.0, z) for x in xs for z in (1.0, -1.0)]
 
 
@@ -258,34 +286,25 @@ def ensure_placeholder_design():
 
 
 def compose(field, border, kind):
-    """Compose a piece texture: field everywhere, ribbon along closed sides and inner corners."""
-    spec = KINDS[kind]
-    hx, hz = spec["half"]
-    closed = spec["closed"]
+    """Compose a piece texture: field everywhere, ribbon within ribbon width of the outline."""
+    (hx, hz), outline = KINDS[kind]
     W, H = int(2 * hx * PX_PER_M), int(2 * hz * PX_PER_M)
     bw = border.shape[1] / PX_PER_M                  # ribbon width in metres
     u, v = np.meshgrid((np.arange(W) + 0.5) / W, (np.arange(H) + 0.5) / H)
     x, z = -hx + u * 2 * hx, hz - v * 2 * hz         # world position of each texel
-    dist = {"W": x + hx, "E": hx - x, "S": hz - z, "N": z + hz}
-    along = {"W": z, "E": z, "S": x, "N": x}
 
     fh, fw = field.shape[:2]
     fx = np.floor(np.mod(x * PX_PER_M, fw)).astype(int)
     fz = np.floor(np.mod(z * PX_PER_M, fh)).astype(int)
     out = field[fz, fx].copy()
 
-    cross = np.full(x.shape, np.inf)
-    alg = np.zeros(x.shape)
-    for s in closed:                                 # straight edges (mitred where they meet)
-        m = dist[s] < cross
-        cross[m], alg[m] = dist[s][m], along[s][m]
-    for a, b in (("W", "N"), ("N", "E"), ("E", "S"), ("S", "W")):
-        if a in closed or b in closed:
-            continue                                 # inner corner where two open sides meet
-        c = np.maximum(dist[a], dist[b])
-        m = (dist[a] < bw) & (dist[b] < bw) & (c < cross)
-        cross[m] = c[m]
-        alg[m] = np.where(dist[a] > dist[b], along[a], along[b])[m]
+    cross = np.full(x.shape, np.inf)                 # distance from the outline (0 = outer edge)
+    alg = np.zeros(x.shape)                          # position along the nearest outline edge
+    for axis, c, a0, a1 in outline:
+        perp, pos = (np.abs(x - c), z) if axis == "V" else (np.abs(z - c), x)
+        d = np.maximum(perp, np.maximum(np.maximum(a0 - pos, pos - a1), 0.0))
+        m = d < cross
+        cross[m], alg[m] = d[m], pos[m]
 
     m = cross < bw
     bc = np.clip(np.floor(cross[m] * PX_PER_M).astype(int), 0, border.shape[1] - 1)
@@ -372,8 +391,8 @@ def build_preview(scene, meshes, images, out):
     for cx, w in ((0.0, 2.0), (8.0, 4.0)):            # proxy stone stairs: single and double
         for n in range(1, STEPS + 1):
             box(f"step{cx}_{n}", cx - w / 2 - 0.02, cx + w / 2 + 0.02, 0, RISE * n, 1 - RUN * n, 1 - RUN * (n - 1), stone, coll)
-    box("ground", -7, 12, -0.2, 0, 1, 11, ground, coll)
-    box("landing", -7, 12, -0.2, 1, -7, -1, stone, coll)
+    box("ground", -7, 25, -0.2, 0, 1, 13, ground, coll)
+    box("landing", -7, 25, -0.2, 1, -8, -1, stone, coll)
 
     f2, f4, st, stw = meshes
     # Single-width network: stair -> straight -> cross with arms -> ends / tee / corner.
@@ -392,10 +411,23 @@ def build_preview(scene, meshes, images, out):
     place(coll, f2, mats, "end", (4, 0, 6), 180)
     place(coll, f2, mats, "straight", (0, 1, -2))
     place(coll, f2, mats, "end", (0, 1, -4))
-    # Double-width: wide stair runner with wide tiles above and below.
+    # Double-width: wide stair runner; below it a centred reducer, above it a wide T split.
     place(coll, stw, mats, "wide", (8, 0, 0))
     place(coll, f4, mats, "wide", (8, 0, 2))
+    place(coll, f4, mats, "reducer", (8, 0, 4), 180)
+    place(coll, f2, mats, "straight", (8, 0, 6))
+    place(coll, f2, mats, "end", (8, 0, 8), 180)
     place(coll, f4, mats, "wide", (8, 1, -2))
+    place(coll, f4, mats, "wide_tee", (8, 1, -4))
+    place(coll, f2, mats, "straight", (5, 1, -4), 90)
+    place(coll, f2, mats, "straight", (11, 1, -4), 90)
+    # Offset reducers (narrow side north) with wide ends closing the wide side.
+    for cx, kind, nx in ((15, "reducer_west", 14), (21, "reducer_east", 22)):
+        place(coll, f4, mats, "wide_end", (cx, 0, 10), 180)
+        place(coll, f4, mats, "wide", (cx, 0, 8))
+        place(coll, f4, mats, kind, (cx, 0, 6))
+        place(coll, f2, mats, "straight", (nx, 0, 4))
+        place(coll, f2, mats, "end", (nx, 0, 2))
 
     scene.render.engine = "BLENDER_WORKBENCH"
     shading = scene.display.shading
@@ -413,6 +445,7 @@ def build_preview(scene, meshes, images, out):
         "preview_overview.png": ("PERSP", (14.0, 11.0, 16.0), (3.0, 0.3, 2.5), 30),
         "preview_topdown.png": ("ORTHO", (0.0, 20.0, 3.0), (0.0, 0.0, 3.0), 12.5),
         "preview_wide.png": ("PERSP", (13.5, 4.5, 6.0), (8.0, 0.5, 0.0), 32),
+        "preview_wide_joins.png": ("ORTHO", (15.0, 20.0, 2.5), (15.0, 0.0, 2.5), 25.0),
     }
     for fname, (ptype, loc, target, lens) in shots.items():
         cam.data.type = ptype

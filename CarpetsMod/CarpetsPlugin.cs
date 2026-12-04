@@ -28,7 +28,7 @@ namespace Carpets
     {
         public const string PluginGuid = "modularcarpets.valheim";
         public const string PluginName = "Modular Carpets";
-        public const string PluginVersion = "0.2.0";
+        public const string PluginVersion = "0.3.0";
 
         private const string BundleResource = "carpets";
         private const string TemplatePrefab = "rug_straw";
@@ -63,6 +63,12 @@ namespace Carpets
             new Variant("Carpet_Stair", "straight", "stair runner", 6),
             new Variant("Carpet_Floor_4x2", "wide", "wide carpet", 8),
             new Variant("Carpet_Stair_Wide", "wide", "wide stair runner", 12),
+            new Variant("Carpet_Floor_4x2", "wide_end", "wide carpet end", 8),
+            new Variant("Carpet_Floor_4x2", "wide_tee", "wide carpet T-split", 8),
+            new Variant("Carpet_Floor_4x2", "reducer", "wide-to-narrow reducer", 8),
+            // left/right as seen standing on the wide part, looking toward the narrow end
+            new Variant("Carpet_Floor_4x2", "reducer_east", "wide-to-narrow reducer (left)", 8),
+            new Variant("Carpet_Floor_4x2", "reducer_west", "wide-to-narrow reducer (right)", 8),
         };
 
         private AssetBundle _bundle;
