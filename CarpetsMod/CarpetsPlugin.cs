@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using BepInEx;
 using Jotunn.Configs;
@@ -59,7 +60,7 @@ namespace Carpets
 
         private void Awake()
         {
-            _bundle = AssetUtils.LoadAssetBundleFromResources(BundleResource, typeof(CarpetsPlugin).Assembly);
+            _bundle = LoadEmbeddedBundle(BundleResource);
             if (_bundle == null)
             {
                 Logger.LogError($"Embedded AssetBundle '{BundleResource}' not found");
@@ -147,6 +148,27 @@ namespace Carpets
 
             PieceManager.Instance.AddPiece(new CustomPiece(prefab, false, config));
             return true;
+        }
+
+        // Load from a byte copy, not from the resource stream: a chunk-compressed bundle reads its
+        // stream lazily, and a stream that is already closed crashed Unity (bogus allocation size).
+        private static AssetBundle LoadEmbeddedBundle(string resourceName)
+        {
+            using (Stream stream = typeof(CarpetsPlugin).Assembly.GetManifestResourceStream(resourceName))
+            {
+                if (stream == null)
+                    return null;
+                var bytes = new byte[stream.Length];
+                int read = 0;
+                while (read < bytes.Length)
+                {
+                    int n = stream.Read(bytes, read, bytes.Length - read);
+                    if (n <= 0)
+                        break;
+                    read += n;
+                }
+                return AssetBundle.LoadFromMemory(bytes);
+            }
         }
 
         private static bool IsDesignTexture(Texture2D t) =>
