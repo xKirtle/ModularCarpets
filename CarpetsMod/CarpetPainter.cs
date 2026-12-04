@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using UnityEngine;
 
 namespace Carpets
@@ -52,7 +53,7 @@ namespace Carpets
         public static bool HasMask(string pattern, string kind) => Masks.ContainsKey(MaskName(pattern, kind));
 
         /// <summary>Wall-clock seconds spent painting (worker threads) and uploading (main thread).</summary>
-        public static double PaintSeconds, UploadSeconds;
+        public static double ReadSeconds, PaintSeconds, UploadSeconds;
 
         public static Material Get(string pattern, string kind, int colour)
         {
@@ -74,10 +75,11 @@ namespace Carpets
         {
             List<Job> todo = jobs.Where(j => !Cache.ContainsKey(Key(j.Pattern, j.Kind, j.Colour)))
                                  .GroupBy(j => Key(j.Pattern, j.Kind, j.Colour)).Select(g => g.First()).ToList();
-            const int batch = 96;
+            const int batch = 240;
             for (int start = 0; start < todo.Count; start += batch)
             {
                 List<Job> part = todo.GetRange(start, Math.Min(batch, todo.Count - start));
+                var prep = System.Diagnostics.Stopwatch.StartNew();
                 foreach (Job job in part)                       // main thread: Unity calls
                 {
                     Texture2D mask = Masks[MaskName(job.Pattern, job.Kind)];
@@ -86,17 +88,10 @@ namespace Carpets
                     job.Height = mask.height;
                     job.Noise = NoiseOf(job.Pattern);
                 }
+                ReadSeconds += prep.Elapsed.TotalSeconds;
 
                 var timer = System.Diagnostics.Stopwatch.StartNew();
-                int s = Math.Max(1, Downscale);
-                Exception failure = null;
-                System.Threading.Tasks.Parallel.For(0, part.Count, i =>
-                {
-                    try { Render(part[i], s); }
-                    catch (Exception e) { failure = e; }
-                });
-                if (failure != null)
-                    throw new InvalidOperationException("Painting carpets failed", failure);
+                RunOnAllCores(part, Math.Max(1, Downscale));
                 PaintSeconds += timer.Elapsed.TotalSeconds;
 
                 timer = System.Diagnostics.Stopwatch.StartNew();
@@ -121,6 +116,40 @@ namespace Carpets
                 }
                 UploadSeconds += timer.Elapsed.TotalSeconds;
             }
+        }
+
+        /// <summary>Threads used by the last paint (for the log).</summary>
+        public static int Threads;
+
+        /// <summary>
+        /// Renders the jobs on one dedicated thread per core, taking jobs from a shared counter.
+        /// Dedicated threads rather than Parallel.For: Unity's Mono thread pool can ramp up slowly.
+        /// </summary>
+        private static void RunOnAllCores(List<Job> part, int s)
+        {
+            int next = -1;
+            Exception failure = null;
+            ThreadStart work = () =>
+            {
+                try
+                {
+                    int i;
+                    while (failure == null && (i = System.Threading.Interlocked.Increment(ref next)) < part.Count)
+                        Render(part[i], s);
+                }
+                catch (Exception e) { failure = e; }
+            };
+            Threads = Math.Max(1, Math.Min(Environment.ProcessorCount, part.Count));
+            var threads = new Thread[Threads];
+            for (int t = 0; t < threads.Length; t++)
+            {
+                threads[t] = new Thread(work) { IsBackground = true, Name = "CarpetPainter" };
+                threads[t].Start();
+            }
+            foreach (Thread thread in threads)
+                thread.Join();
+            if (failure != null)
+                throw new InvalidOperationException("Painting carpets failed", failure);
         }
 
         /// <summary>One look to paint: a pattern's mask for a piece kind, in one colour.</summary>

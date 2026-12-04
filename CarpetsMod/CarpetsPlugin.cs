@@ -115,6 +115,7 @@ namespace Carpets
             CarpetPainter.Init(_bundle.LoadAllAssets<Texture2D>(),
                 template.GetComponentInChildren<MeshRenderer>(true).sharedMaterial,
                 ReadEmbeddedText(PalettesResource));
+            double initSeconds = timer.Elapsed.TotalSeconds;
 
             var patterns = CarpetPainter.Patterns
                 .OrderBy(p => System.Array.IndexOf(PatternOrder, p) < 0 ? int.MaxValue : System.Array.IndexOf(PatternOrder, p))
@@ -125,8 +126,9 @@ namespace Carpets
                 from variant in Variants
                 where CarpetPainter.HasMask(pattern, variant.Kind)
                 select new CarpetPainter.Job(pattern, variant.Kind, colour));
-            Logger.LogInfo($"Painted carpets in {CarpetPainter.PaintSeconds:0.00} s on {System.Environment.ProcessorCount} threads, " +
-                           $"uploaded in {CarpetPainter.UploadSeconds:0.00} s");
+            Logger.LogInfo($"Carpet textures: bundle {initSeconds:0.00} s, read masks {CarpetPainter.ReadSeconds:0.00} s, " +
+                           $"paint {CarpetPainter.PaintSeconds:0.00} s on {CarpetPainter.Threads} threads, upload {CarpetPainter.UploadSeconds:0.00} s");
+            double piecesStart = timer.Elapsed.TotalSeconds;
             int count = 0;
             foreach (string pattern in patterns)
             {
@@ -145,7 +147,7 @@ namespace Carpets
                 }
             }
             Logger.LogInfo($"Registered {count} carpet pieces ({patterns.Count} patterns x {CarpetPainter.Palettes.Count} colours) " +
-                           $"in {timer.Elapsed.TotalSeconds:0.0} s");
+                           $"in {timer.Elapsed.TotalSeconds:0.0} s (pieces and icons {timer.Elapsed.TotalSeconds - piecesStart:0.00} s)");
         }
 
         private bool AddPiece(GameObject template, Variant variant, string pattern, int colour)
