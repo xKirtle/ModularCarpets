@@ -531,6 +531,9 @@ def export_fbx(obj, path):
 def main():
     out = out_dir()
     os.makedirs(os.path.join(out, "export"), exist_ok=True)
+    for old in os.listdir(os.path.join(out, "export")):   # drop shapes that no longer exist
+        if old.endswith(".fbx"):
+            os.remove(os.path.join(out, "export", old))
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     coll = bpy.data.collections.new("Carpets")

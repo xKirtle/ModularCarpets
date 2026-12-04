@@ -35,7 +35,14 @@ if (-not $SkipBlender) {
         & $Blender --background --factory-startup --python (Join-Path $root 'carpets\make_carpets.py') 2>&1 |
             Where-Object { $_ -match '\[carpets\]|Error|Traceback' }
     }
-    Copy-Item (Join-Path $root 'carpets\export\*.fbx') (Join-Path $unityProject 'Assets\Carpets\Models') -Force
+    # Mirror the generated models: drop shapes that are no longer generated.
+    $srcFbx = Join-Path $root 'carpets\export'
+    $dstFbx = Join-Path $unityProject 'Assets\Carpets\Models'
+    $freshFbx = Get-ChildItem $srcFbx -Filter *.fbx | ForEach-Object Name
+    Get-ChildItem $dstFbx -Filter *.fbx | Where-Object { $_.Name -notin $freshFbx } | ForEach-Object {
+        Remove-Item $_.FullName, "$($_.FullName).meta" -Force -ErrorAction SilentlyContinue
+    }
+    Copy-Item (Join-Path $srcFbx '*.fbx') $dstFbx -Force
 
     # Mirror the generated textures: drop ones whose design/kind no longer exists.
     $srcTex = Join-Path $root 'carpets\export\textures'
