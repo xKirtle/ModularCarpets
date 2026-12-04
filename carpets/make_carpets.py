@@ -339,6 +339,27 @@ def compose(field, border, kind):
     return out
 
 
+def check_symmetry(design, field, border):
+    """Warn about designs that show seams once pieces are rotated.
+
+    Pieces are rotated in 90-degree steps around the tile centre, which lies on a field repeat
+    boundary, so the field must look the same mirrored and turned by 90 degrees. Straight pieces
+    can also be laid either way round, so the border must read the same in both directions
+    along its length. Small differences (wool noise) are ignored.
+    """
+    def differs(a, b):
+        return np.mean(np.max(np.abs(a[..., :3] - b[..., :3]), axis=-1) > 0.2) > 0.005
+    problems = []
+    if differs(field, field[:, ::-1]) or differs(field, field[::-1]):
+        problems.append("field.png is not mirror-symmetric")
+    if field.shape[0] == field.shape[1] and differs(field, field.transpose(1, 0, 2)):
+        problems.append("field.png changes when turned 90 degrees")
+    if differs(border, border[::-1]):
+        problems.append("border.png is not symmetric along its length")
+    for p in problems:
+        print(f"[carpets] WARNING design '{design}': {p}; rotated pieces will show seams")
+
+
 def build_textures(out):
     """Returns {kind: blender image} of the first design for previews."""
     ensure_placeholder_design()
@@ -347,7 +368,7 @@ def build_textures(out):
     for old in os.listdir(tex_dir):                  # drop kinds/designs that no longer exist
         if old.endswith(".png"):
             os.remove(os.path.join(tex_dir, old))
-    preview = {}
+    preview, sheet = {}, {}
     for design in sorted(os.listdir(DESIGNS)):
         src = os.path.join(DESIGNS, design)
         if not os.path.isdir(src):
@@ -357,12 +378,45 @@ def build_textures(out):
             raise ValueError(f"{design}/border.png must be {PX_PER_M} px tall (1 m repeat)")
         if (PX_PER_M % field.shape[0]) or (PX_PER_M % field.shape[1]):
             raise ValueError(f"{design}/field.png size must divide {PX_PER_M} px (repeat must divide 1 m)")
+        check_symmetry(design, field, border)
+        composed = {}
         for kind in KINDS:
-            img = save_rgba(compose(field, border, kind), os.path.join(tex_dir, f"carpet_{design}__{kind}.png"))
+            composed[kind] = compose(field, border, kind)
+            img = save_rgba(composed[kind], os.path.join(tex_dir, f"carpet_{design}__{kind}.png"))
             if design == "placeholder" or not preview:
                 preview.setdefault(kind, img)
+        sheet[design] = composed
         print(f"[carpets] design '{design}': {len(KINDS)} textures")
+    design_sheet(sheet, os.path.join(out, "preview_designs.png"))
     return preview
+
+
+# Swatch layout per design, in 2 m tiles (gx east, gy north): a 3 x 3 room rug from the modular
+# pieces, and a runner with an end, a corner and a straight. k = quarter turns clockwise.
+SHEET_TILES = {
+    (0, 2): ("outer_corner", 0), (1, 2): ("edge", 1), (2, 2): ("outer_corner", 1),
+    (0, 1): ("edge", 0), (1, 1): ("fill", 0), (2, 1): ("edge", 2),
+    (0, 0): ("outer_corner", 3), (1, 0): ("edge", 3), (2, 0): ("outer_corner", 2),
+    (4, 0): ("end", 2), (4, 1): ("straight", 0), (4, 2): ("corner", 0),
+    (5, 2): ("straight", 1), (6, 2): ("end", 1),
+}
+
+
+def design_sheet(sheet, path, px_per_m=64):
+    """Top-down swatch of every design (one band each, alphabetical from the top)."""
+    s = PX_PER_M // px_per_m
+    t, gap = 2 * px_per_m, px_per_m // 2
+    band = 3 * t
+    names = sorted(sheet)
+    img = np.full((len(names) * (band + gap) + gap, 7 * t + 2 * gap, 4), 0.35, np.float32)
+    img[..., 3] = 1.0
+    for i, name in enumerate(names):
+        y0 = gap + (len(names) - 1 - i) * (band + gap)      # row 0 is the bottom of the image
+        for (gx, gy), (kind, k) in SHEET_TILES.items():
+            a = sheet[name][kind]
+            small = a.reshape(a.shape[0] // s, s, a.shape[1] // s, s, 4).mean(axis=(1, 3))
+            img[y0 + gy * t:y0 + (gy + 1) * t, gap + gx * t:gap + (gx + 1) * t] = np.rot90(small, k)
+    save_rgba(img, path)
 
 
 def flat_image(name, rgb):
@@ -566,4 +620,5 @@ def main():
     print(f"[carpets] done -> {out}")
 
 
-main()
+if __name__ == "__main__":   # Blender runs --python scripts as __main__; designs/make_designs.py imports this
+    main()

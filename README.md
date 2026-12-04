@@ -65,10 +65,24 @@ with either side.
 Create `designs/<design>/` with two images and run `.\build.ps1`:
 
 - `field.png`: the tileable middle pattern at 256 px per metre. Its size must divide 256 px, so the
-  pattern repeats every 1 m, ½ m or ¼ m; that keeps stairs and floors aligned. Use a pattern that
-  looks the same when rotated 90°, so it continues across junctions.
+  pattern repeats every 1 m, ½ m or ¼ m; that keeps stairs and floors aligned. Pieces rotate
+  around a corner of the image, so the pattern must look the same mirrored and turned 90° about
+  that corner (motifs centred on the corners or the middle of the image work).
 - `border.png`: the ribbon's cross-section. Column 0 is the carpet's outer edge; the width is the
-  ribbon width (48 px ≈ 19 cm). The height must be 256 px (repeats every 1 m).
+  ribbon width (48 px ≈ 19 cm). The height must be 256 px (repeats every 1 m), and it must read the
+  same top-to-bottom as bottom-to-top, since pieces can be laid either way round. Keep the last
+  columns the field's background colour so the ribbon blends in.
+
+The build warns when a design breaks either symmetry rule. It also writes
+`carpets/preview_designs.png`, a top-down swatch of every design as a room rug and a runner.
+
+`designs/make_designs.py` paints the starter designs (hearth, fjord, moss, ashwool, jarl)
+procedurally. The build doesn't run it; run it only to regenerate those designs, and replace any
+of them with hand-painted images whenever you like:
+
+```powershell
+& "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe" --background --factory-startup --python designs/make_designs.py
+```
 
 `carpets/make_carpets.py` composes one texture per piece kind (`carpet_<design>__<kind>.png`).
 Each kind is described by the outline of the whole carpet around the tile (`KINDS`), and the
