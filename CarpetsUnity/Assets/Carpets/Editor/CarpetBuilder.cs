@@ -109,7 +109,7 @@ namespace Carpets.Editor
             int snaps = 0;
             foreach (Transform t in model.GetComponentsInChildren<Transform>(true))
             {
-                if (!t.name.StartsWith("snappoint", StringComparison.Ordinal))
+                if (!t.name.StartsWith("$hud_snappoint", StringComparison.Ordinal))
                     continue;
                 var snap = new GameObject(t.name) { layer = pieceLayer, tag = "snappoint" };
                 snap.transform.SetParent(root.transform, false);

@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using BepInEx;
+using HarmonyLib;
 using Jotunn.Configs;
 using Jotunn.Entities;
 using Jotunn.Managers;
@@ -28,7 +29,7 @@ namespace Carpets
     {
         public const string PluginGuid = "modularcarpets.valheim";
         public const string PluginName = "Modular Carpets";
-        public const string PluginVersion = "0.3.0";
+        public const string PluginVersion = "0.4.0";
 
         private const string BundleResource = "carpets";
         private const string TemplatePrefab = "rug_straw";
@@ -82,6 +83,7 @@ namespace Carpets
                 return;
             }
             PrefabManager.OnVanillaPrefabsAvailable += AddPieces;
+            new Harmony(PluginGuid).PatchAll(typeof(CarpetsPlugin).Assembly);
         }
 
         private void AddPieces()

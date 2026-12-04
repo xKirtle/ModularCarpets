@@ -214,9 +214,15 @@ def build_carpet(name, prof, smooth_flags, width, collection):
 
 
 def add_snappoints(parent, points, collection):
-    """Empties exported as child GameObjects; the Unity builder tags them 'snappoint'."""
-    for i, (x, y, z) in enumerate(points):
-        e = bpy.data.objects.new(f"snappoint_{i:02d}", None)
+    """Empties exported as child GameObjects; the Unity builder tags them 'snappoint'.
+
+    Names use Valheim's localization tokens like vanilla pieces do ("$hud_snappoint_top 1"),
+    so the in-game snap point selector shows "Top 1", "Corner 2", ...
+    """
+    for name, (x, y, z) in points:
+        e = bpy.data.objects.new(name, None)
+        if e.name != name:
+            raise RuntimeError(f"snap point name clash: {name} became {e.name}")
         e.empty_display_type = "SPHERE"
         e.empty_display_size = 0.08
         e.location = unity_to_blender(x, y, z)
@@ -224,16 +230,37 @@ def add_snappoints(parent, points, collection):
         collection.objects.link(e)
 
 
+def release_snap_names(obj):
+    """Blender object names are file-global: rename exported snap points so the next mesh can reuse them."""
+    for child in obj.children:
+        child.name = f"{obj.name}|{child.name}"
+
+
+def numbered(token, xs, y, z):
+    return [(f"{token} {i + 1}", (x, y, z)) for i, x in enumerate(xs)]
+
+
 def floor_snaps(hx):
-    # wide tiles: every metre along the long edges, so regular carpets attach centred or offset
-    xs = [-hx, hx] if hx <= 1 else [-hx + i for i in range(int(2 * hx) + 1)]
-    return [(x, 0.0, z) for x in xs for z in (1.0, -1.0)]
+    corners = [(f"$hud_snappoint_corner {i + 1}", p) for i, p in
+               enumerate([(-hx, 0.0, 1.0), (hx, 0.0, 1.0), (-hx, 0.0, -1.0), (hx, 0.0, -1.0)])]
+    if hx <= 1:
+        return corners
+    # wide tiles: also every metre along the long edges, so regular carpets attach centred or offset
+    edge = [(-1.0, 1.0), (1.0, 1.0), (-1.0, -1.0), (1.0, -1.0)]
+    return (corners
+            + [(f"$hud_snappoint_edge {i + 1}", (x, 0.0, z)) for i, (x, z) in enumerate(edge)]
+            + [(f"$hud_snappoint_edge $hud_snappoint_center {i + 1}", (0.0, 0.0, z)) for i, z in enumerate((1.0, -1.0))])
 
 
 def stair_snaps(hx):
-    xs = [-hx, hx] if hx <= 1 else [-hx, 0.0, hx]
-    # bottom front, top back, and the "inner" points at the foot of the back (as vanilla)
-    return [(x, y, z) for x in xs for (y, z) in ((0.0, 1.0), (1.0, -1.0), (0.0, -1.0))]
+    # Only bottom-front and top-back. The vanilla stair also has "inner" points at the foot of
+    # its back; copying them made auto-snap pair our inner point with the stair's top (+1 m).
+    xs = [-hx, hx]
+    pts = numbered("$hud_snappoint_bottom", xs, 0.0, 1.0) + numbered("$hud_snappoint_top", xs, 1.0, -1.0)
+    if hx > 1:
+        pts += [("$hud_snappoint_bottom $hud_snappoint_center", (0.0, 0.0, 1.0)),
+                ("$hud_snappoint_top $hud_snappoint_center", (0.0, 1.0, -1.0))]
+    return pts
 
 
 # ---------------------------------------------------------------- images
@@ -504,6 +531,7 @@ def main():
         obj.data.materials.append(mat)
         add_snappoints(obj, snaps, coll)
         export_fbx(obj, os.path.join(out, "export", f"{name}.fbx"))
+        release_snap_names(obj)
         meshes.append(obj)
         me = obj.data
         co = [v.co for v in me.vertices]
