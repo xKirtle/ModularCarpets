@@ -6,18 +6,22 @@
   .\build.ps1                  # everything
   .\build.ps1 -SkipBlender     # textures/prefab changes only
   .\build.ps1 -Deploy          # also copy the DLL into the "Carpets Test" r2modman profile
-  .\build.ps1 -Package -RepoUrl https://github.com/<owner>/<repo>
-                               # also write the Thunderstore zip to dist/
+  .\build.ps1 -Package         # also write the Thunderstore zip to dist/
+  .\build.ps1 -Release         # build, package, and attach the zip to a draft GitHub release;
+                               # publishing the release uploads it to Thunderstore (GitHub Actions)
 #>
 param(
     [switch]$SkipBlender,
     [switch]$SkipUnity,
     [switch]$Deploy,
     [switch]$Package,
-    # GitHub repository: the package's website, and where the store page's images are served from
-    # (raw files of branch $Branch, so the README's images must be pushed there).
+    [switch]$Release,
+    # GitHub repository (default: the origin remote): the package's website, and where the store
+    # page's images are served from (raw files of branch $Branch, so they must be pushed there).
     [string]$RepoUrl,
     [string]$Branch   = 'main',
+    [string]$Git      = "C:\Program Files\Git\cmd\git.exe",
+    [string]$GH       = "C:\Program Files\GitHub CLI\gh.exe",
     [string]$Blender  = "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe",
     [string]$Unity    = "C:\Program Files\Unity\Hub\Editor\6000.0.85f2\Editor\Unity.exe",
     [string]$MSBuild  = "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\MSBuild.exe",
@@ -28,8 +32,30 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
-if ($Package -and $RepoUrl -notmatch '^https://github\.com/[^/]+/[^/]+$') {
-    throw "-Package needs -RepoUrl https://github.com/<owner>/<repo> (got '$RepoUrl')"
+if ($Release) { $Package = $true }
+if ($Package) {
+    if (-not $RepoUrl) { $RepoUrl = (& $Git -C $root remote get-url origin) -replace '\.git$', '' }
+    if ($RepoUrl -notmatch '^https://github\.com/[^/]+/[^/]+$') {
+        throw "-Package needs -RepoUrl https://github.com/<owner>/<repo> (got '$RepoUrl')"
+    }
+}
+
+# Version of the plugin, which is the package's and the release's version.
+$pluginSource = Get-Content (Join-Path $root 'CarpetsMod\CarpetsPlugin.cs') -Raw
+if ($pluginSource -notmatch 'PluginVersion\s*=\s*"(\d+\.\d+\.\d+)"') { throw 'PluginVersion not found in CarpetsPlugin.cs' }
+$version = $Matches[1]
+
+if ($Release) {
+    # Release only what is committed and pushed, under a version not released before.
+    if (& $Git -C $root status --porcelain) { throw 'Commit or stash your changes before releasing' }
+    if ((& $Git -C $root branch --show-current) -ne $Branch) { throw "Release from the $Branch branch" }
+    & $Git -C $root fetch -q origin $Branch
+    if ((& $Git -C $root rev-parse HEAD) -ne (& $Git -C $root rev-parse "origin/$Branch")) {
+        throw "Push $Branch first: the release is made from the pushed commit"
+    }
+    & $GH release view "v$version" --repo $RepoUrl *> $null
+    if ($LASTEXITCODE -eq 0) { throw "Release v$version already exists: bump PluginVersion in CarpetsPlugin.cs" }
+    $global:LASTEXITCODE = 0
 }
 $unityProject = Join-Path $root 'CarpetsUnity'
 $logDir = Join-Path $root 'CarpetsUnity\Logs'
@@ -93,15 +119,10 @@ if ($Deploy) {
 }
 
 if ($Package) {
-    # Thunderstore package: manifest.json, icon.png, README.md, CHANGELOG.md at the root, the DLL
-    # under plugins/. The version comes from the plugin, so the two can't drift apart.
-    $plugin = Get-Content (Join-Path $root 'CarpetsMod\CarpetsPlugin.cs') -Raw
-    if ($plugin -notmatch 'PluginVersion\s*=\s*"(\d+\.\d+\.\d+)"') { throw 'PluginVersion not found in CarpetsPlugin.cs' }
-    $version = $Matches[1]
+    # Thunderstore package: manifest.json, icon.png, README.md at the root, the DLL under plugins/.
+    # The version comes from the plugin, so the two can't drift apart. CHANGELOG.md is added by
+    # the publish workflow, from the GitHub release notes.
     $store = Join-Path $root 'thunderstore'
-    if ((Get-Content (Join-Path $store 'CHANGELOG.md') -Raw) -notmatch "(?m)^## $([regex]::Escape($version))\b") {
-        throw "thunderstore/CHANGELOG.md has no '## $version' entry"
-    }
     $raw = $RepoUrl -replace '^https://github\.com/', 'https://raw.githubusercontent.com/'
     $raw = "$raw/$Branch"
     $fill = { param($text) $text.Replace('{{VERSION}}', $version).Replace('{{REPO}}', $RepoUrl).Replace('{{RAW}}', $raw) }
@@ -110,7 +131,7 @@ if ($Package) {
     Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Force (Join-Path $stage 'plugins') | Out-Null
     $utf8 = New-Object System.Text.UTF8Encoding $false
-    foreach ($name in 'manifest.json', 'README.md', 'CHANGELOG.md') {
+    foreach ($name in 'manifest.json', 'README.md') {
         $text = & $fill ([IO.File]::ReadAllText((Join-Path $store $name)))
         [IO.File]::WriteAllText((Join-Path $stage $name), $text, $utf8)
     }
@@ -131,4 +152,14 @@ if ($Package) {
     [IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip, [IO.Compression.CompressionLevel]::Optimal, $false)
     Remove-Item $stage -Recurse -Force
     Write-Host "Packaged $zip ($([math]::Round((Get-Item $zip).Length / 1KB)) KiB)" -ForegroundColor Green
+}
+
+if ($Release) {
+    # A draft: write the release notes on GitHub (they become the Thunderstore changelog), then
+    # publish it there; the "Publish to Thunderstore" workflow does the rest.
+    $url = & $GH release create "v$version" $zip --repo $RepoUrl --draft --target $Branch `
+        --title "v$version" --notes ''
+    if ($LASTEXITCODE) { throw 'gh release create failed' }
+    Write-Host "Draft release: $url" -ForegroundColor Green
+    Write-Host 'Write the release notes there and publish it to upload to Thunderstore.' -ForegroundColor Green
 }

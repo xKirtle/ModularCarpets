@@ -44,8 +44,9 @@ Every pattern comes in every colour below, shown as a room rug built from the mo
 | `carpets/make_carpets.py` | Blender script (run headless) that generates the meshes and composes the piece textures |
 | `CarpetsUnity/` | Unity 6000.0.85f2 project (Valheim 1.0.32's Unity version). Builds the prefabs and `carpets` AssetBundle |
 | `CarpetsMod/` | The BepInEx plugin (C#, .NET Framework 4.7.1, bundle embedded) |
-| `build.ps1` | Full build: Blender → Unity → MSBuild (`-Deploy` copies the DLL to the mod profile, `-Package` writes the Thunderstore zip) |
-| `thunderstore/` | Store page (`README.md`), `CHANGELOG.md`, `manifest.json`, `icon.png` (`make_icon.ps1`) |
+| `build.ps1` | Full build: Blender → Unity → MSBuild (`-Deploy` copies the DLL to the mod profile, `-Package` writes the Thunderstore zip, `-Release` drafts a GitHub release) |
+| `thunderstore/` | Store page (`README.md`), `manifest.json`, `icon.png` (`make_icon.ps1`), publish settings (`thunderstore.toml`) |
+| `.github/` | The workflow that publishes releases to Thunderstore |
 | `stair_dimensions.md` | Measured vanilla stair geometry and snap points |
 
 ## Building
@@ -63,11 +64,23 @@ The "Carpets Test" profile holds only BepInEx and Jötunn. In r2modman, select i
 
 ### Releasing
 
-1. Bump `PluginVersion` in `CarpetsMod/CarpetsPlugin.cs` and add a `## <version>` entry to
-   `thunderstore/CHANGELOG.md`.
-2. Push to GitHub: the store page shows the pattern images from the repository.
-3. `.\build.ps1 -Package -RepoUrl https://github.com/<owner>/<repo>` writes
-   `dist/ModularCarpets-<version>.zip`, ready to upload to Thunderstore.
+The mod is built locally (it compiles against Valheim's own assemblies, and the bundle needs
+Blender and Unity); GitHub Actions publishes it.
+
+1. Bump `PluginVersion` in `CarpetsMod/CarpetsPlugin.cs`, commit and push to `main`.
+2. `.\build.ps1 -Release` builds everything, packages it, and creates a draft GitHub release
+   `v<version>` with the package attached. It refuses uncommitted or unpushed changes and a
+   version that was already released.
+3. On GitHub, write the release notes and publish the release. The **Publish to Thunderstore**
+   workflow (`.github/workflows/thunderstore.yml`) checks the package version against the tag,
+   writes `CHANGELOG.md` from the notes of every release, and uploads it to Thunderstore as
+   `Kirtle-ModularCarpets` (settings in `thunderstore/thunderstore.toml`).
+
+The workflow needs the repository secret `TCLI_AUTH_TOKEN`: a Thunderstore service-account token
+of the Kirtle team. To check a release's package without uploading, or to retry a failed upload,
+run the workflow by hand from the Actions tab.
+
+`.\build.ps1 -Package` alone writes `dist/ModularCarpets-<version>.zip` (without a changelog).
 
 Never rename a released piece: worlds and schematics store pieces by prefab name
 (`ModularCarpets_<shape>_<kind>_<pattern>_<colour>`), so renaming a piece, pattern or colour id

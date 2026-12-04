@@ -1,0 +1,70 @@
+# Publishes a GitHub release to Thunderstore.
+#
+# The mod is built locally (it needs Valheim's assemblies, Blender and Unity): build.ps1 -Release
+# attaches the package zip to a draft release. Publishing that release runs this workflow, which
+# puts the release notes into the package as its changelog and uploads it to Thunderstore.
+#
+# Run it by hand (Actions > Publish to Thunderstore > Run workflow) with "upload" off to check a
+# release's package without publishing; with it on to retry a failed upload.
+#
+# The repository is SHA-256, which actions/checkout can't clone, so files are read through the API.
+name: Publish to Thunderstore
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, e.g. v0.1.0
+        required: true
+      upload:
+        description: Upload to Thunderstore (off = only build and check the package)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  thunderstore:
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Fetch release package and scripts
+        run: |
+          gh release download "$TAG" --pattern 'ModularCarpets-*.zip' --dir dist
+          for f in .github/scripts/thunderstore_changelog.py thunderstore/thunderstore.toml; do
+            mkdir -p "$(dirname "$f")"
+            gh api "repos/$GH_REPO/contents/$f?ref=$TAG" -H 'Accept: application/vnd.github.raw' > "$f"
+          done
+
+      - name: Add release notes as the changelog
+        run: python3 .github/scripts/thunderstore_changelog.py "$TAG" dist/ModularCarpets-*.zip "out/ModularCarpets-${TAG#v}.zip"
+
+      - name: Keep the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: ModularCarpets-${{ env.TAG }}
+          path: out/*.zip
+
+      - name: Install Thunderstore CLI
+        if: github.event_name == 'release' || inputs.upload
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Upload to Thunderstore
+        if: github.event_name == 'release' || inputs.upload
+        env:
+          TCLI_AUTH_TOKEN: ${{ secrets.TCLI_AUTH_TOKEN }}
+        run: |
+          if [ -z "$TCLI_AUTH_TOKEN" ]; then echo "::error::Repository secret TCLI_AUTH_TOKEN is not set"; exit 1; fi
+          dotnet tool install -g tcli
+          tcli publish --config-path thunderstore/thunderstore.toml --file "out/ModularCarpets-${TAG#v}.zip" \
+            --package-namespace Kirtle --package-name ModularCarpets --package-version "${TAG#v}" \
+            --repository https://thunderstore.io

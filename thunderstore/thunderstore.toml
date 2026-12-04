@@ -1,0 +1,19 @@
+# Thunderstore CLI (tcli) settings for publishing the package that build.ps1 -Package builds.
+# The publish workflow also passes the namespace, name, version and repository on the command
+# line, which take precedence over this file.
+[config]
+schemaVersion = "0.0.1"
+
+[package]
+namespace = "Kirtle"
+name = "ModularCarpets"
+
+[general]
+repository = "https://thunderstore.io"
+
+[publish]
+repository = "https://thunderstore.io"
+communities = ["valheim"]
+
+[publish.categories]
+valheim = ["building", "mods", "client-side", "server-side", "ai-generated"]
