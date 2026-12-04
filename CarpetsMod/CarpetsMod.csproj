@@ -46,6 +46,7 @@
   <ItemGroup>
     <Compile Include="CarpetsPlugin.cs" />
     <Compile Include="CarpetPainter.cs" />
+    <Compile Include="Dxt1.cs" />
     <Compile Include="StairSnapPatch.cs" />
   </ItemGroup>
 

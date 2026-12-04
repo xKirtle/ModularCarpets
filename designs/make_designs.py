@@ -149,7 +149,22 @@ def kilim(seed):
 
 
 def crosses(seed):
-    """Small crosses with dotted gaps; a chain of lozenges in the border."""
+    """Flared crosses (cross pattee) with a deep outline and a round accent eye; a chain of
+    lozenges in the border. (Chosen over the variations below; the name stays "crosses" so
+    prefab names, and placed pieces, are unaffected.)"""
+    return crosses_pattee(seed)
+
+
+# ---- cross variations, kept for designs/compare_patterns.py
+def cross_axes(period=0.5):
+    """Cell coordinates as (major, minor): distance along / across the nearest cross arm."""
+    x, y = field_grid(int(N * period))
+    au, av = np.abs(cell(x, period)), np.abs(cell(y, period))
+    return x, y, np.maximum(au, av), np.minimum(au, av), np.hypot(au, av)
+
+
+def crosses_plain(seed):
+    """The original: small Greek crosses with dotted gaps (looked too low-res in game)."""
     x, y = field_grid(128)                                   # 0.5 m repeat
     f = Mask(128, 128)
     fu, fv = cell(x, 0.5), cell(y, 0.5)
@@ -158,14 +173,6 @@ def crosses(seed):
     f.put((np.abs(fu) < 0.03) & (np.abs(fv) < 0.03), A)
     f.put(np.abs(cell(x + 0.25, 0.5)) + np.abs(cell(y + 0.25, 0.5)) < 0.07, G, 1.6)
     return f, crosses_border(), noise(seed)
-
-
-# ---- cross variations (under evaluation; not in PATTERNS yet)
-def cross_axes(period=0.5):
-    """Cell coordinates as (major, minor): distance along / across the nearest cross arm."""
-    x, y = field_grid(int(N * period))
-    au, av = np.abs(cell(x, period)), np.abs(cell(y, period))
-    return x, y, np.maximum(au, av), np.minimum(au, av), np.hypot(au, av)
 
 
 def crosses_bold(seed):
@@ -216,9 +223,6 @@ def crosses_lattice(seed):
     f.put(r < 0.035, A)
     return f, crosses_border(), noise(seed)
 
-
-CROSS_VARIANTS = {"crosses": crosses, "crosses_bold": crosses_bold, "crosses_pattee": crosses_pattee,
-                  "crosses_ringed": crosses_ringed, "crosses_lattice": crosses_lattice}
 
 
 def crosses_border():

@@ -32,7 +32,7 @@ namespace Carpets
     {
         public const string PluginGuid = "modularcarpets.valheim";
         public const string PluginName = "Modular Carpets";
-        public const string PluginVersion = "0.7.0";
+        public const string PluginVersion = "0.7.1";
 
         private const string BundleResource = "carpets";
         private const string PalettesResource = "palettes.txt";
@@ -119,6 +119,14 @@ namespace Carpets
             var patterns = CarpetPainter.Patterns
                 .OrderBy(p => System.Array.IndexOf(PatternOrder, p) < 0 ? int.MaxValue : System.Array.IndexOf(PatternOrder, p))
                 .ThenBy(p => p).ToList();
+            CarpetPainter.PaintAll(
+                from pattern in patterns
+                from colour in Enumerable.Range(0, CarpetPainter.Palettes.Count)
+                from variant in Variants
+                where CarpetPainter.HasMask(pattern, variant.Kind)
+                select new CarpetPainter.Job(pattern, variant.Kind, colour));
+            Logger.LogInfo($"Painted carpets in {CarpetPainter.PaintSeconds:0.00} s on {System.Environment.ProcessorCount} threads, " +
+                           $"uploaded in {CarpetPainter.UploadSeconds:0.00} s");
             int count = 0;
             foreach (string pattern in patterns)
             {

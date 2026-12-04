@@ -379,7 +379,7 @@ def build_textures(out):
     preview, sheet = {}, {}
     for pattern in sorted(os.listdir(DESIGNS)):
         src = os.path.join(DESIGNS, pattern)
-        if not os.path.isdir(src):
+        if not os.path.isfile(os.path.join(src, "field.png")):   # e.g. __pycache__
             continue
         field, border = load_rgba(os.path.join(src, "field.png")), load_rgba(os.path.join(src, "border.png"))
         noise = load_rgba(os.path.join(src, "noise.png"))

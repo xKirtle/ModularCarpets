@@ -51,68 +51,179 @@ namespace Carpets
 
         public static bool HasMask(string pattern, string kind) => Masks.ContainsKey(MaskName(pattern, kind));
 
+        /// <summary>Wall-clock seconds spent painting (worker threads) and uploading (main thread).</summary>
+        public static double PaintSeconds, UploadSeconds;
+
         public static Material Get(string pattern, string kind, int colour)
         {
-            string key = $"{pattern}|{kind}|{colour}";
-            if (Cache.TryGetValue(key, out Material material) && material != null)
-                return material;
-            material = new Material(_base) { name = $"carpet_{pattern}__{kind}__{Palettes[colour].Id}" };
-            material.SetTexture("_MainTex", Paint(pattern, kind, Palettes[colour]));
-            material.SetTexture("_BumpMap", _flatNormal);
-            Cache[key] = material;
+            if (!Cache.TryGetValue(Key(pattern, kind, colour), out Material material) || material == null)
+            {
+                PaintAll(new[] { new Job(pattern, kind, colour) });
+                material = Cache[Key(pattern, kind, colour)];
+            }
             return material;
         }
 
+        /// <summary>
+        /// Paints every look not painted yet, spread over all CPU cores. Unity's API is main-thread
+        /// only, so the main thread reads the masks, the workers paint, build the mipmaps and
+        /// DXT1-compress them (pure C#), and the main thread uploads the finished textures. Works in
+        /// batches to bound the memory held by finished-but-not-uploaded textures.
+        /// </summary>
+        public static void PaintAll(IEnumerable<Job> jobs)
+        {
+            List<Job> todo = jobs.Where(j => !Cache.ContainsKey(Key(j.Pattern, j.Kind, j.Colour)))
+                                 .GroupBy(j => Key(j.Pattern, j.Kind, j.Colour)).Select(g => g.First()).ToList();
+            const int batch = 96;
+            for (int start = 0; start < todo.Count; start += batch)
+            {
+                List<Job> part = todo.GetRange(start, Math.Min(batch, todo.Count - start));
+                foreach (Job job in part)                       // main thread: Unity calls
+                {
+                    Texture2D mask = Masks[MaskName(job.Pattern, job.Kind)];
+                    job.Codes = mask.GetRawTextureData();
+                    job.Width = mask.width;
+                    job.Height = mask.height;
+                    job.Noise = NoiseOf(job.Pattern);
+                }
+
+                var timer = System.Diagnostics.Stopwatch.StartNew();
+                int s = Math.Max(1, Downscale);
+                Exception failure = null;
+                System.Threading.Tasks.Parallel.For(0, part.Count, i =>
+                {
+                    try { Render(part[i], s); }
+                    catch (Exception e) { failure = e; }
+                });
+                if (failure != null)
+                    throw new InvalidOperationException("Painting carpets failed", failure);
+                PaintSeconds += timer.Elapsed.TotalSeconds;
+
+                timer = System.Diagnostics.Stopwatch.StartNew();
+                foreach (Job job in part)                       // main thread: upload
+                {
+                    Palette palette = Palettes[job.Colour];
+                    var tex = new Texture2D(job.OutWidth, job.OutHeight, TextureFormat.DXT1, job.MipCount, false)
+                    {
+                        name = $"carpet_{job.Pattern}__{job.Kind}__{palette.Id}",
+                        wrapModeU = TextureWrapMode.Clamp,      // side borders stay at the edges
+                        wrapModeV = TextureWrapMode.Repeat,     // stair runners repeat the tile 1.5x
+                        anisoLevel = 4,
+                        filterMode = FilterMode.Trilinear,
+                    };
+                    tex.LoadRawTextureData(job.Dxt);
+                    tex.Apply(false, true);                     // upload, then drop the CPU copy
+                    var material = new Material(_base) { name = tex.name };
+                    material.SetTexture("_MainTex", tex);
+                    material.SetTexture("_BumpMap", _flatNormal);
+                    Cache[Key(job.Pattern, job.Kind, job.Colour)] = material;
+                    job.Codes = job.Noise = job.Dxt = null;
+                }
+                UploadSeconds += timer.Elapsed.TotalSeconds;
+            }
+        }
+
+        /// <summary>One look to paint: a pattern's mask for a piece kind, in one colour.</summary>
+        internal sealed class Job
+        {
+            public readonly string Pattern, Kind;
+            public readonly int Colour;
+            internal byte[] Codes, Noise, Dxt;
+            internal int Width, Height, OutWidth, OutHeight, MipCount;
+
+            public Job(string pattern, string kind, int colour)
+            {
+                Pattern = pattern;
+                Kind = kind;
+                Colour = colour;
+            }
+        }
+
+        private static string Key(string pattern, string kind, int colour) => $"{pattern}|{kind}|{colour}";
+
         private static string MaskName(string pattern, string kind) => $"carpet_{pattern}__{kind}";
 
-        private static Texture2D Paint(string pattern, string kind, Palette palette)
+        /// <summary>Worker thread: colours, mipmaps and DXT1 blocks for one job. No Unity API here.</summary>
+        private static void Render(Job job, int s)
         {
-            Texture2D mask = Masks[MaskName(pattern, kind)];
-            byte[] codes = mask.GetRawTextureData();
-            byte[] noise = NoiseOf(pattern);
-            int w = mask.width, h = mask.height;
-            int nw = 256, nh = noise.Length / 256;
-
-            var roles = new Vector3[4];
+            Palette palette = Palettes[job.Colour];
+            var roles = new float[12];
             for (int r = 0; r < 4; r++)
-                roles[r] = new Vector3(palette.Roles[r].r, palette.Roles[r].g, palette.Roles[r].b) * 255f;
+            {
+                roles[r * 3] = palette.Roles[r].r * 255f;
+                roles[r * 3 + 1] = palette.Roles[r].g * 255f;
+                roles[r * 3 + 2] = palette.Roles[r].b * 255f;
+            }
 
             // Paint at mask resolution, averaging s x s blocks into each output pixel.
-            int s = Mathf.Max(1, Downscale), ow = w / s, oh = h / s;
+            byte[] codes = job.Codes, noise = job.Noise;
+            int w = job.Width, ow = w / s, oh = job.Height / s;
+            int nw = 256, nh = noise.Length / 256;
             float norm = 1f / (s * s);
-            var pixels = new Color32[ow * oh];
+            var level = new byte[ow * oh * 3];
             for (int oy = 0; oy < oh; oy++)
             {
                 for (int ox = 0; ox < ow; ox++)
                 {
-                    Vector3 sum = Vector3.zero;
+                    float r = 0f, g = 0f, b = 0f;
                     for (int y = oy * s; y < oy * s + s; y++)
                     {
                         int row = y * w, nrow = (y % nh) * nw;
                         for (int x = ox * s; x < ox * s + s; x++)
                         {
-                            int code = codes[row + x];
-                            sum += roles[code >> 6] * ((code & 63) / 32f * (noise[nrow + x % nw] / 255f + 0.5f));
+                            int code = codes[row + x], role = (code >> 6) * 3;
+                            float k = (code & 63) / 32f * (noise[nrow + x % nw] / 255f + 0.5f);
+                            r += roles[role] * k;
+                            g += roles[role + 1] * k;
+                            b += roles[role + 2] * k;
                         }
                     }
-                    sum *= norm;
-                    pixels[oy * ow + ox] = new Color32(Byte(sum.x), Byte(sum.y), Byte(sum.z), 255);
+                    int o = (oy * ow + ox) * 3;
+                    level[o] = Byte(r * norm);
+                    level[o + 1] = Byte(g * norm);
+                    level[o + 2] = Byte(b * norm);
                 }
             }
 
-            var tex = new Texture2D(ow, oh, TextureFormat.RGB24, true, false)   // RGB compresses to DXT1
+            // Full mip chain (box filter), each level DXT1-compressed.
+            var dxt = new List<byte[]>();
+            int lw = ow, lh = oh;
+            while (true)
             {
-                name = $"carpet_{pattern}__{kind}__{palette.Id}",
-                wrapModeU = TextureWrapMode.Clamp,     // side borders stay at the edges
-                wrapModeV = TextureWrapMode.Repeat,    // stair runners repeat the tile 1.5x
-                anisoLevel = 4,
-                filterMode = FilterMode.Trilinear,
-            };
-            tex.SetPixels32(pixels);
-            tex.Apply(true, false);
-            tex.Compress(true);
-            tex.Apply(false, true);                    // upload, then drop the CPU copy
-            return tex;
+                dxt.Add(Dxt1.Encode(level, lw, lh));
+                if (lw == 1 && lh == 1)
+                    break;
+                level = HalfSize(level, lw, lh, out lw, out lh);
+            }
+            job.OutWidth = ow;
+            job.OutHeight = oh;
+            job.MipCount = dxt.Count;
+            job.Dxt = new byte[dxt.Sum(d => d.Length)];
+            int at = 0;
+            foreach (byte[] d in dxt)
+            {
+                Buffer.BlockCopy(d, 0, job.Dxt, at, d.Length);
+                at += d.Length;
+            }
+        }
+
+        private static byte[] HalfSize(byte[] src, int w, int h, out int nw, out int nh)
+        {
+            nw = Math.Max(1, w / 2);
+            nh = Math.Max(1, h / 2);
+            var dst = new byte[nw * nh * 3];
+            for (int y = 0; y < nh; y++)
+            {
+                int y0 = Math.Min(y * 2, h - 1), y1 = Math.Min(y * 2 + 1, h - 1);
+                for (int x = 0; x < nw; x++)
+                {
+                    int x0 = Math.Min(x * 2, w - 1), x1 = Math.Min(x * 2 + 1, w - 1);
+                    for (int c = 0; c < 3; c++)
+                        dst[(y * nw + x) * 3 + c] = (byte)((src[(y0 * w + x0) * 3 + c] + src[(y0 * w + x1) * 3 + c] +
+                                                            src[(y1 * w + x0) * 3 + c] + src[(y1 * w + x1) * 3 + c] + 2) >> 2);
+                }
+            }
+            return dst;
         }
 
         private static byte[] NoiseOf(string pattern)

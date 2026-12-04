@@ -32,7 +32,7 @@ function Invoke-Step([string]$name, [scriptblock]$body) {
 
 if (-not $SkipBlender) {
     Invoke-Step 'Blender: generate meshes and textures' {
-        & $Blender --background --factory-startup --python (Join-Path $root 'carpets\make_carpets.py') 2>&1 |
+        & $Blender --background --factory-startup --python-exit-code 1 --python (Join-Path $root 'carpets\make_carpets.py') 2>&1 |
             Where-Object { $_ -match '\[carpets\]|Error|Traceback' }
     }
     & (Join-Path $root 'carpets\label_sheets.ps1')   # README gallery: colour names on the pattern sheets
