@@ -157,7 +157,72 @@ def crosses(seed):
     f.put(arm, M)
     f.put((np.abs(fu) < 0.03) & (np.abs(fv) < 0.03), A)
     f.put(np.abs(cell(x + 0.25, 0.5)) + np.abs(cell(y + 0.25, 0.5)) < 0.07, G, 1.6)
+    return f, crosses_border(), noise(seed)
 
+
+# ---- cross variations (under evaluation; not in PATTERNS yet)
+def cross_axes(period=0.5):
+    """Cell coordinates as (major, minor): distance along / across the nearest cross arm."""
+    x, y = field_grid(int(N * period))
+    au, av = np.abs(cell(x, period)), np.abs(cell(y, period))
+    return x, y, np.maximum(au, av), np.minimum(au, av), np.hypot(au, av)
+
+
+def crosses_bold(seed):
+    """Larger Greek crosses with a deep outline and an accent centre."""
+    x, y, major, minor, _ = cross_axes()
+    f = Mask(128, 128)
+    f.put((major < 0.33) & (minor < 0.10), D)
+    f.put((major < 0.30) & (minor < 0.07), M)
+    f.put((major < 0.045), A)
+    f.put(np.abs(cell(x + 0.25, 0.5)) + np.abs(cell(y + 0.25, 0.5)) < 0.06, G, 1.5)
+    return f, crosses_border(), noise(seed)
+
+
+def pattee(major, minor, reach, waist, flare):
+    """Cross pattee: arms that widen toward their ends."""
+    return (major < reach) & (minor < waist + flare * major)
+
+
+def crosses_pattee(seed):
+    """Flared crosses (cross pattee) with a deep outline and a round accent eye."""
+    x, y, major, minor, r = cross_axes()
+    f = Mask(128, 128)
+    f.put(pattee(major, minor, 0.36, 0.055, 0.42), D)
+    f.put(pattee(major, minor, 0.33, 0.035, 0.40), M)
+    f.put(r < 0.05, A)
+    f.put(np.abs(cell(x + 0.25, 0.5)) + np.abs(cell(y + 0.25, 0.5)) < 0.06, G, 1.5)
+    return f, crosses_border(), noise(seed)
+
+
+def crosses_ringed(seed):
+    """Flared crosses set in a ring, like carved cross stones."""
+    x, y, major, minor, r = cross_axes()
+    f = Mask(128, 128)
+    f.put(pattee(major, minor, 0.36, 0.05, 0.38), M)
+    f.put(np.abs(r - 0.22) < 0.035, M)
+    f.put(np.abs(r - 0.22) < 0.012, D)
+    f.put(r < 0.05, A)
+    return f, crosses_border(), noise(seed)
+
+
+def crosses_lattice(seed):
+    """Small flared crosses in a fine lattice, accent diamonds where the lines meet."""
+    x, y, major, minor, r = cross_axes()
+    f = Mask(128, 128)
+    f.put(major > 0.485, M, 0.7)                             # lattice lines on the cell borders
+    f.put(np.abs(cell(x + 0.25, 0.5)) + np.abs(cell(y + 0.25, 0.5)) < 0.08, A)
+    f.put(pattee(major, minor, 0.25, 0.03, 0.45), M)
+    f.put(r < 0.035, A)
+    return f, crosses_border(), noise(seed)
+
+
+CROSS_VARIANTS = {"crosses": crosses, "crosses_bold": crosses_bold, "crosses_pattee": crosses_pattee,
+                  "crosses_ringed": crosses_ringed, "crosses_lattice": crosses_lattice}
+
+
+def crosses_border():
+    """A chain of lozenges on a light band."""
     c, a = border_grid(60)
     b = Mask(N, 60)
     b.put(c < 4, D)
@@ -169,7 +234,7 @@ def crosses(seed):
     b.put(band & (s + dist < 0.12), A)
     b.put((c >= 44) & (c < 48), A)
     b.put((c >= 48) & (c < 51), M)
-    return f, b, noise(seed)
+    return b
 
 
 def twill(seed):
