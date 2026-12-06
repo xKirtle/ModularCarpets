@@ -48,6 +48,7 @@ walking up).
 | Carpet outer corner | 2×2 | two adjacent sides, without the inner-corner square |
 | Carpet edge, inner corner left / right | 2×2 | one side + an inner-corner square at the far edge |
 | Carpet fill | 2×2 | none |
+| Carpet fill, inner corner | 2×2 | an inner-corner square only (inside of an L-shaped rug) |
 | Wide-to-narrow reducer | 4×2 | 4 m wide carpet narrows to a centred regular carpet |
 | Stair runner | stone stair | both sides |
 | Stair runner, left / right edge | stone stair | one side (left/right walking up) |

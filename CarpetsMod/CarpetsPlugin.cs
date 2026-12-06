@@ -71,6 +71,7 @@ namespace Carpets
             new Variant("Carpet_Floor_2x2", "edge_inner_se", "carpet edge, inner corner left", 4),
             new Variant("Carpet_Floor_2x2", "edge_inner_ne", "carpet edge, inner corner right", 4),
             new Variant("Carpet_Floor_2x2", "fill", "carpet fill", 4),
+            new Variant("Carpet_Floor_2x2", "fill_inner", "carpet fill, inner corner", 4),
             new Variant("Carpet_Floor_4x2", "reducer", "wide-to-narrow reducer", 8),
             new Variant("Carpet_Stair", "straight", "stair runner", 6),
             // left/right as seen walking up the stairs (stairs can't be mirrored by rotation)

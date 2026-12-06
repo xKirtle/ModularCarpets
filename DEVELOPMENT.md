@@ -108,7 +108,7 @@ and the README lists them by hand.
 
 Each palette in `designs/palettes.txt` fills four roles: `ground` (the main field colour, sampled
 from the material's own game texture), `deep` (hems, bands, outlines), `motif` and `accent`. A new
-colour is one line there, and 15 new pieces per pattern.
+colour is one line there, and 16 new pieces per pattern.
 
 ## Adding a piece shape
 

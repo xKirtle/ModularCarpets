@@ -85,6 +85,8 @@ KINDS = {
     # T-splits): inner corner at the NE / SE corner
     "edge_inner_ne": ((1, 1), [V(-1, -INF, INF), V(1, -INF, -1), H(-1, 1, INF)]),
     "edge_inner_se": ((1, 1), [V(-1, -INF, INF), V(1, 1, INF), H(1, 1, INF)]),
+    # fill whose diagonal neighbour is missing (inside of an L-shaped rug): inner corner at NE only
+    "fill_inner":    ((1, 1), [V(1, -INF, -1), H(-1, 1, INF)]),
     # 4 x 2 m: two columns coming from the S side narrow to a centred regular carpet leaving N
     "reducer": ((2, 1), [V(-2, -1, INF), V(2, -1, INF), H(-1, -2, -1), H(-1, 1, 2),
                          V(-1, -INF, -1), V(1, -INF, -1)]),
@@ -496,11 +498,11 @@ PIECE_LABELS = {
     "straight": "carpet", "end": "carpet end", "corner": "carpet corner", "tee": "carpet T-junction",
     "cross": "carpet crossing", "edge": "carpet edge", "outer_corner": "carpet outer corner",
     "edge_inner_se": "carpet edge, inner corner left", "edge_inner_ne": "carpet edge, inner corner right",
-    "fill": "carpet fill", "reducer": "wide-to-narrow reducer",
+    "fill": "carpet fill", "fill_inner": "carpet fill, inner corner", "reducer": "wide-to-narrow reducer",
 }
 PIECE_ROWS = [
     ("Shaped pieces", ["straight", "end", "corner", "tee", "cross"]),
-    ("Modular pieces: combine them into carpets of any width", ["edge", "outer_corner", "edge_inner_se", "edge_inner_ne", "fill"]),
+    ("Modular pieces: combine them into carpets of any width", ["edge", "outer_corner", "edge_inner_se", "edge_inner_ne", "fill", "fill_inner"]),
     ("Reducer: two columns into one", ["reducer"]),
 ]
 # Assembly examples: (caption, {(gx, gy): (kind, k)}), 2 m tiles, gx east, gy north, k = quarter
@@ -509,6 +511,10 @@ ASSEMBLY = [
     ("A rug of any size", {
         (0, 2): ("outer_corner", 0), (1, 2): ("edge", 1), (2, 2): ("outer_corner", 1),
         (0, 1): ("edge", 0), (1, 1): ("fill", 0), (2, 1): ("edge", 2),
+        (0, 0): ("outer_corner", 3), (1, 0): ("edge", 3), (2, 0): ("outer_corner", 2)}),
+    ("Turning a corner", {
+        (0, 2): ("outer_corner", 0), (1, 2): ("outer_corner", 1),
+        (0, 1): ("edge", 0), (1, 1): ("fill_inner", 0), (2, 1): ("outer_corner", 1),
         (0, 0): ("outer_corner", 3), (1, 0): ("edge", 3), (2, 0): ("outer_corner", 2)}),
     ("Narrowing to one column", {
         (0, 0): ("outer_corner", 3), (1, 0): ("outer_corner", 2),
@@ -521,7 +527,7 @@ ASSEMBLY = [
         (0, 2): ("reducer", 0), (0.5, 3): ("straight", 0), (0.5, 4): ("end", 0)}),
 ]
 ASSEMBLY_TAGS = {"straight": "carpet", "end": "end", "edge": "edge", "outer_corner": "outer corner",
-                 "fill": "fill", "edge_inner_ne": "inner corner right", "reducer": "reducer"}
+                 "fill": "fill", "fill_inner": "fill inner corner", "edge_inner_ne": "inner corner right", "reducer": "reducer"}
 
 
 def write_labels(path, labels):
@@ -550,7 +556,8 @@ def piece_docs(entry, colours, docs, label_dir, px_per_m=64):
 
     # pieces.png: one row per group, title above, hammer name below each piece
     gap, title, name = 40, 34, 40
-    W = 5 * t + 6 * gap
+    most = max(len(kinds) for _, kinds in PIECE_ROWS)
+    W = most * t + (most + 1) * gap
     H = len(PIECE_ROWS) * (title + t + name) + gap
     img, labels = canvas(H, W), []
     top = gap // 2
