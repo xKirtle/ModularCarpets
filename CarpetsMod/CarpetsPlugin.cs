@@ -32,7 +32,7 @@ namespace Carpets
     {
         public const string PluginGuid = "modularcarpets.valheim";
         public const string PluginName = "Modular Carpets";
-        public const string PluginVersion = "0.2.0";
+        public const string PluginVersion = "0.3.0";
 
         private const string BundleResource = "carpets";
         private const string PalettesResource = "palettes.txt";
